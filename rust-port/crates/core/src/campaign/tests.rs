@@ -82,7 +82,9 @@ fn new_game_skips_the_shop() {
 #[test]
 fn purchases_are_saved_at_the_next_shop_visit() {
     let mut campaign = in_shop(100);
+    assert!(!campaign.has_unsaved_purchases());
     campaign.buy(Item::Glider, 2).unwrap();
+    assert!(campaign.has_unsaved_purchases());
     assert_eq!(campaign.take_save(), None);
     campaign.quit_to_menu(None);
     campaign.play();

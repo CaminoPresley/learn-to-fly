@@ -165,6 +165,11 @@ impl Campaign {
         Ok(price)
     }
 
+    /// Whether going back to the menu now would undo something bought in this visit.
+    pub fn has_unsaved_purchases(&self) -> bool {
+        self.state.loadout != self.stored.loadout
+    }
+
     /// The Ready button. Nothing is written here, so purchases last only once the next shop
     /// visit has begun.
     pub fn leave_shop(&self) -> Screen {

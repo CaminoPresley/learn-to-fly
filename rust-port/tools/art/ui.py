@@ -419,7 +419,7 @@ def hints():
         return rect(2, 2, w - 4, h - 4, "#0b2438", r=10, opacity=0.78) + rect(4, 4, w - 8, h - 8, "none", r=8, stroke="#d9f1ff", stroke_width=1.2, opacity=0.6)
 
     use = "Hint after the jump, faded in and out. "
-    w, h = 336, 70
+    w, h = 348, 70
     body = panel(w, h) + keycap(16, 14, "left") + keycap(46, 14, "right") + text(44, 57, "or A and D", 9, "#bfe3f5", anchor="middle")
     body += at(108, 36, path("M-12 13A18 18 0 0 1 -12 -13M-12 -13l-6.5 1.5M-12 -13l1 6.5M12 -13A18 18 0 0 1 12 13M12 13l6.5 -1.5M12 13l-1 -6.5", stroke="#ffe066", stroke_width=2.2, stroke_linecap="round", stroke_linejoin="round")
                  + g(penguin(0, 11, 22), transform="rotate(78)"))
