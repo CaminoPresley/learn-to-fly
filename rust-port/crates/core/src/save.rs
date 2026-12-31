@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 
 /// Reads a field, or takes its default if the value makes no sense, so that one damaged value
 /// does not cost the player the rest of the save.
-fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
+pub(crate) fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
     deserializer: D,
 ) -> Result<T, D::Error> {
     #[derive(Deserialize)]
@@ -250,6 +250,10 @@ mod tests {
         assert!(!save.game_finished && save.can_continue());
         let save: SaveGame = serde_json::from_str(r#"{"cash":7,"loadout":null}"#).unwrap();
         assert_eq!((save.cash, save.loadout), (7, Loadout::default()));
+        let text = r#"{"achievements":[[true,true,true,true],[true,null,true,true],[true,true,true,true],
+            [true,true,true,true],[true,true,true,true]]}"#;
+        let save: SaveGame = serde_json::from_str(text).unwrap();
+        assert_eq!(save.achievements.total(), 19);
     }
 
     #[test]

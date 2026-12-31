@@ -1,3 +1,4 @@
+use crate::save::lenient;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -71,7 +72,18 @@ impl Stage {
 
 /// Which achievements have been earned. Each pays once.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "[[Flag; 4]; 5]")]
 pub struct AchievementFlags([[bool; 4]; 5]);
+
+/// One flag of a save. A damaged one counts as not earned and leaves the others alone.
+#[derive(Deserialize)]
+struct Flag(#[serde(deserialize_with = "lenient")] bool);
+
+impl From<[[Flag; 4]; 5]> for AchievementFlags {
+    fn from(flags: [[Flag; 4]; 5]) -> Self {
+        Self(flags.map(|stage| stage.map(|flag| flag.0)))
+    }
+}
 
 impl AchievementFlags {
     pub fn get(&self, stage: Stage, achievement: Achievement) -> bool {
