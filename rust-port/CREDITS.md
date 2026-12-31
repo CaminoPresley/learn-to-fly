@@ -29,3 +29,8 @@ All fonts are under the SIL Open Font License 1.1; each license text sits next t
 | Share Tech Mono | Carrois Type Design, Ralph du Carrois | Digital instruments | `assets/fonts/ShareTechMono-Regular.ttf` |
 | Old Standard TT | The Old Standard Project Authors | Newspaper | `assets/fonts/OldStandard-Bold.ttf`, `tools/art/fonts/OldStandard-Regular.ttf` |
 | UnifrakturCook | j. 'mach' wust, Peter Wiegel | Newspaper title, only inside a picture | `tools/art/fonts/UnifrakturCook-Bold.ttf` |
+
+## Sound and music
+
+Everything in `assets/audio/` is composed and synthesized for this port by the scripts in
+`tools/audio/`. There are no samples and no recordings, and the original music is not used.
