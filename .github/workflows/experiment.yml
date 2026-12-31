@@ -47,13 +47,13 @@ jobs:
           openbox & sleep 1
           nautilus --version
           xdg-mime query default application/x-compressed-tar || gio mime application/x-compressed-tar
-          for f in game.tar.gz hello; do
+          for item in elf-exec:437:247 noexec.AppImage:437:385 exec.AppImage:771:247 game.tar.gz:938:247 hello:437:247; do IFS=: read -r f x y <<< "$item"
             before=$(wc -l < /work/out/marker)
             p=$(find "$HOME/dl" -name "$f" | head -1)
             [ -n "$p" ] || { echo "RESULT $f: missing"; continue; }
             gio info -a standard::content-type,access::can-execute "$p"
             nautilus --select "$p" 2>/dev/null & sleep 6
-            xdotool key Return; sleep 6
+            xdotool mousemove "$x" "$y"; sleep 0.5; xdotool click --repeat 2 --delay 120 1; sleep 6
             import -window root "/work/out/$f.png"
             after=$(wc -l < /work/out/marker)
             echo "RESULT $f: $([ "$after" -gt "$before" ] && tail -1 /work/out/marker || echo 'did not run')"
