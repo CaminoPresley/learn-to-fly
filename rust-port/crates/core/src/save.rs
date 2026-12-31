@@ -131,8 +131,7 @@ pub struct SaveGame {
     pub game_finished: bool,
     /// Chose to go on after the ending.
     pub keep_playing: bool,
-    /// Notice boards already read: the introduction, the glider, the rocket. The first also
-    /// marks that there is a game to continue.
+    /// Notice boards already read: the introduction, the glider, the rocket.
     pub boards_read: [bool; 3],
 }
 
@@ -143,17 +142,27 @@ impl SaveGame {
     }
 
     /// Whether Play resumes this save (`titlescreen.as:35`).
+    ///
+    /// Original bug, fixed: it only asked whether the welcome notice had been closed. With "skip
+    /// cutscenes" on and "show controls" off that notice never appears, so Play wiped the save.
     pub fn can_continue(&self) -> bool {
-        self.boards_read[0]
+        self.boards_read[0] || self.day > 0
     }
 
-    /// Pulls hand-edited levels back into range.
+    /// Pulls values from a damaged or edited save back to ones the game can reach.
     pub(crate) fn repair(&mut self) {
+        /// Far beyond any real game, and small enough that adding rewards cannot overflow.
+        const MOST_CASH: i64 = 1_000_000_000_000;
+        const MOST_DAYS: u32 = 1_000_000;
         for item in Item::ALL {
             let level = self.loadout.level_mut(item);
             *level = (*level).clamp(1, item.max_level());
         }
-        self.cash = self.cash.max(0);
+        self.cash = self.cash.clamp(0, MOST_CASH);
+        self.day = self.day.min(MOST_DAYS);
+        // Between the two the penguin coasts towards the ending for good, and the original never
+        // saves there.
+        self.keep_playing |= self.game_finished;
     }
 }
 
@@ -187,6 +196,22 @@ mod tests {
         let save: SaveGame = serde_json::from_str(r#"{"cash":5,"loadout":{"glider":2}}"#).unwrap();
         assert_eq!((save.cash, save.day), (5, 0));
         assert_eq!((save.loadout.glider, save.loadout.rocket), (2, 1));
+    }
+
+    #[test]
+    fn damaged_values_are_repaired() {
+        let mut save = SaveGame {
+            day: u32::MAX,
+            cash: i64::MAX,
+            game_finished: true,
+            ..SaveGame::default()
+        };
+        save.loadout.glider = 200;
+        save.loadout.rocket = 0;
+        save.repair();
+        assert_eq!((save.day, save.cash), (1_000_000, 1_000_000_000_000));
+        assert!(save.keep_playing);
+        assert_eq!((save.loadout.glider, save.loadout.rocket), (4, 1));
     }
 
     #[test]

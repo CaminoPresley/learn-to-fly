@@ -327,6 +327,18 @@ fn ending_starts_the_tick_after_six_thousand_feet() {
 }
 
 #[test]
+fn ending_starts_at_exactly_six_thousand_feet() {
+    for (distance, expected) in [(5999.999, None), (6000.0, Some(FlightEvent::EndingReached))] {
+        let mut flight = airborne(Loadout::default());
+        flight.distance = distance;
+        assert_eq!(
+            tick(&mut flight, Input::default()).first(),
+            expected.as_ref()
+        );
+    }
+}
+
+#[test]
 fn speed_left_over_from_the_last_flight_counts() {
     let mut start = setup(Stage::Ft5, Loadout::default());
     start.carried_speed = 180.0;

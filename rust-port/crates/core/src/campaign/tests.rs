@@ -182,11 +182,32 @@ fn skipping_cutscenes() {
         ..skip
     };
     assert_eq!(equipped(2, 2).begin_day(&silent), DayStart::Skip);
-    // A game begun like this is never marked as begun.
+}
+
+#[test]
+fn a_game_begun_without_the_welcome_notice_is_kept() {
+    let silent = Options {
+        skip_cutscenes: true,
+        show_controls: false,
+        ..Options::default()
+    };
     let mut campaign = Campaign::new(SaveGame::default());
-    campaign.play();
+    assert_eq!(campaign.play(), Screen::DayIntro);
     assert_eq!(campaign.begin_day(&silent), DayStart::Skip);
-    assert!(!campaign.state().can_continue());
+    let mut flight = finished_flight(&mut campaign);
+    campaign.collect(&mut flight).unwrap();
+    campaign.finish_awards();
+    let saved = campaign.take_save().unwrap();
+    assert!(saved.cash > 0 && !saved.boards_read[0]);
+
+    let mut reopened = Campaign::new(saved.clone());
+    assert_eq!(reopened.play(), Screen::Shop);
+    assert_eq!(reopened.state(), &saved);
+    // The notice is still there for a player who turns the hints back on.
+    assert_eq!(
+        reopened.begin_day(&Options::default()),
+        DayStart::Board(InfoBoard::Welcome)
+    );
 }
 
 #[test]
@@ -225,4 +246,27 @@ fn damaged_levels_are_repaired() {
     save.loadout.ramp_height = 99;
     let loadout = Campaign::new(save).state().loadout;
     assert_eq!((loadout.glider, loadout.ramp_height), (1, 11));
+}
+
+#[test]
+fn nothing_is_paid_twice_or_lost() {
+    let mut campaign = Campaign::new(SaveGame::default());
+    campaign.unpaid = [true, true, false, false];
+    let (mut first, mut second) = (campaign.awards(), campaign.awards());
+    for _ in 0..60 {
+        first.tick();
+        second.tick();
+    }
+    assert!(campaign.claim_award(&mut first).is_some());
+    assert_eq!(campaign.claim_award(&mut second), None);
+    assert_eq!(campaign.state().cash, 25);
+    // The altitude plaque was never clicked.
+    campaign.finish_awards();
+    assert_eq!(campaign.state().cash, 50);
+    campaign.finish_awards();
+    assert_eq!(campaign.state().cash, 50);
+
+    campaign.reach_ending();
+    campaign.reach_ending();
+    assert_eq!(campaign.state().cash, 10_050);
 }

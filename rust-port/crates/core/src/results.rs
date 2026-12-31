@@ -72,7 +72,7 @@ impl ResultsBoard {
     /// The multiplier stops at X3.0 here and the total uses it, so a flight longer than about
     /// 35 seconds is paid more than the board says.
     pub fn at(result: &FlightResult, ticks: u32) -> Self {
-        let frame = (ticks + 1).min(Self::LAST_FRAME);
+        let frame = ticks.saturating_add(1).min(Self::LAST_FRAME);
         let count = |start: u32, amount: f64| {
             let steps = f64::from(frame.saturating_sub(start).min(19));
             round(amount * steps / 19.0)

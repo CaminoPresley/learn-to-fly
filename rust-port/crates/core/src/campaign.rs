@@ -118,10 +118,7 @@ impl Campaign {
 
     /// The Play button (`titlescreen.as:23`).
     ///
-    /// A new game goes straight to day 1 on the first ramp. Whether there is a game to continue
-    /// depends on the welcome notice having been closed. Original bug, kept: with "skip
-    /// cutscenes" on and "show controls" off that notice never appears, so a game begun that way
-    /// starts over at the next Play.
+    /// A new game goes straight to day 1 on the first ramp.
     pub fn play(&mut self) -> Screen {
         self.state = self.stored.clone();
         self.unpaid = [false; 4];
@@ -272,13 +269,23 @@ impl Campaign {
     /// A mouse click on the award screen. Pays the plaque if it is ready to be taken.
     pub fn claim_award(&mut self, screen: &mut AwardScreen) -> Option<Achievement> {
         let achievement = screen.click()?;
-        self.unpaid[achievement as usize] = false;
-        self.state.cash += self.state.stage.reward();
-        Some(achievement)
+        self.pay(achievement).then_some(achievement)
     }
 
-    /// Call when [`AwardScreen::is_done`].
+    /// Pays an achievement once.
+    fn pay(&mut self, achievement: Achievement) -> bool {
+        let unpaid = std::mem::take(&mut self.unpaid[achievement as usize]);
+        if unpaid {
+            self.state.cash += self.state.stage.reward();
+        }
+        unpaid
+    }
+
+    /// Call when [`AwardScreen::is_done`]. Leaving early still pays everything that was earned.
     pub fn finish_awards(&mut self) -> Screen {
+        for achievement in Achievement::ALL {
+            self.pay(achievement);
+        }
         self.open_shop()
     }
 
@@ -286,6 +293,9 @@ impl Campaign {
     /// follows after [`ENDING_FADE_TICKS`](crate::ENDING_FADE_TICKS). The day itself pays
     /// nothing.
     pub fn reach_ending(&mut self) {
+        if self.state.game_finished {
+            return;
+        }
         self.state.cash += ENDING_CASH;
         self.state.game_finished = true;
     }

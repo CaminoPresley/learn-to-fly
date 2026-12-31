@@ -130,6 +130,34 @@ mod tests {
         assert_eq!(Item::Glider.max_level(), 4);
     }
 
+    /// `main:46` to `main:55`
+    #[test]
+    fn every_price_matches_the_script() {
+        let prices = |item: Item| -> Vec<i64> {
+            (2..=item.max_level())
+                .map(|level| item.price(level).unwrap())
+                .collect()
+        };
+        assert_eq!(
+            prices(Item::RampHeight),
+            [10, 30, 50, 90, 175, 300, 600, 1000, 2000, 4000]
+        );
+        assert_eq!(
+            prices(Item::RampAcceleration),
+            [15, 45, 80, 150, 400, 750, 1500, 3500, 6000, 10000]
+        );
+        assert_eq!(
+            prices(Item::AirResistance),
+            [10, 30, 50, 100, 175, 375, 800, 2000, 4000, 6500]
+        );
+        assert_eq!(
+            prices(Item::FuelCapacity),
+            [50, 100, 150, 300, 600, 1000, 2000, 3500, 6000, 10000]
+        );
+        assert_eq!(prices(Item::Glider), [50, 1000, 5000]);
+        assert_eq!(prices(Item::Rocket), [250, 2000, 10000]);
+    }
+
     #[test]
     fn affordable_level_is_the_dearest_in_reach() {
         assert_eq!(Item::AirResistance.affordable_level(9), 1);

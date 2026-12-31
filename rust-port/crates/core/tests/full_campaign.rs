@@ -110,7 +110,10 @@ fn play_through(seed: u64) -> Log {
             Screen::Flight => {
                 let current = flight.insert(campaign.start_flight(&mut rng));
                 let plan = plan(goal);
+                let mut ticks = 0;
                 while current.phase() != Phase::Finished {
+                    ticks += 1;
+                    assert!(ticks < 20_000, "the flight never ends");
                     let events = current.tick(steer(current, &plan), &mut rng);
                     if events.contains(&FlightEvent::EndingReached) {
                         campaign.reach_ending();
@@ -137,7 +140,10 @@ fn play_through(seed: u64) -> Log {
             }
             Screen::Achievements => {
                 let mut awards = campaign.awards();
+                let mut ticks = 0;
                 while !awards.is_done() {
+                    ticks += 1;
+                    assert!(ticks < 2_000, "the awards never end");
                     awards.tick();
                     campaign.claim_award(&mut awards);
                 }

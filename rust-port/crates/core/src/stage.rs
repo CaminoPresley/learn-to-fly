@@ -118,6 +118,13 @@ mod tests {
         assert_eq!(flags.in_stage(Stage::Ft5), 1);
     }
 
+    /// `main:68` to `main:117`
+    #[test]
+    fn unlocks_and_rewards_match_the_script() {
+        assert_eq!(Stage::ALL.map(|s| s.unlock_count()), [0, 2, 6, 10, 16]);
+        assert_eq!(Stage::ALL.map(|s| s.reward()), [25, 100, 500, 2000, 5000]);
+    }
+
     #[test]
     fn goals_match_the_stage_table() {
         let row = |stage: Stage| Achievement::ALL.map(|a| stage.goal(a));
