@@ -1,0 +1,258 @@
+{
+ "about": "Original synthesized audio, no samples or third-party material. Built by tools/audio/make_audio.py; edit that, not this.",
+ "volume": "Linear gain, from the original scripts. The options menu only switches the master between 100 and 0.",
+ "cues": [
+  {
+   "cue": "shop",
+   "file": "shop.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 1,
+   "when": "Title screen (frame 62), shop screen (main timeline frame 8); one loop, restarted on each",
+   "scripts": {
+    "scripts/Library/!Main Menu/titlescreen.as": [
+     48
+    ],
+    "scripts/Main timeline.as": [
+     1169
+    ]
+   },
+   "seconds": 60.0,
+   "samples": 2646000,
+   "channels": 2,
+   "peak_dbfs": -5.3,
+   "lufs": -19.5
+  },
+  {
+   "cue": "beat",
+   "file": "beat.ogg",
+   "kind": "music",
+   "loop": true,
+   "volume": 1,
+   "when": "Flight: starts from the top the moment the penguin leaves the ramp, silent during the slide",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     1179
+    ]
+   },
+   "seconds": 54.857,
+   "samples": 2419200,
+   "channels": 2,
+   "peak_dbfs": -8.0,
+   "lufs": -20.0
+  },
+  {
+   "cue": "slide3",
+   "file": "slide3.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 0.4,
+   "when": "Ramp slide, from the first frame until takeoff",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     948
+    ]
+   },
+   "volume_rule": "min(speed / 2 + 40, 100) / 100, every tick",
+   "loop_from_seconds": 0.65,
+   "loop_to_seconds": 3.15,
+   "loop_rule": "The original seeks from loop_to back to loop_from. Bevy's Vorbis decoder cannot seek, so swap to slide3_loop at loop_to instead; its first sample continues this file.",
+   "seconds": 3.4,
+   "samples": 149940,
+   "channels": 1,
+   "peak_dbfs": -11.3,
+   "punch_db": -17.2
+  },
+  {
+   "cue": "jump",
+   "file": "jump.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 0.65,
+   "when": "Takeoff",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     949
+    ]
+   },
+   "volume_rule": "min(speed / 2 - 15, 65) / 100, at least 0",
+   "seconds": 1.22,
+   "samples": 53801,
+   "channels": 1,
+   "peak_dbfs": -3.1,
+   "punch_db": -9.1
+  },
+  {
+   "cue": "jet",
+   "file": "jet.ogg",
+   "kind": "sfx",
+   "loop": true,
+   "volume": 0.55,
+   "when": "Rocket burning; stops when the key is released, fuel runs out or the penguin lands",
+   "scripts": {
+    "scripts/Main timeline.as": [
+     468
+    ]
+   },
+   "volume_rule": "(40 + lvlro * 15) / 100, so 0.55 to 1.0",
+   "seconds": 2.0,
+   "samples": 88200,
+   "channels": 1,
+   "peak_dbfs": -10.7,
+   "punch_db": -15.1
+  },
+  {
+   "cue": "Cash",
+   "file": "Cash.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Shop purchase",
+   "scripts": {
+    "scripts/Library/!Shop/!Board/Board.as": [
+     46
+    ]
+   },
+   "seconds": 0.91,
+   "samples": 40131,
+   "channels": 1,
+   "peak_dbfs": -9.4,
+   "punch_db": -14.0
+  },
+  {
+   "cue": "slide3_loop",
+   "file": "slide3_loop.ogg",
+   "kind": "sfx",
+   "loop": true,
+   "volume": 0.4,
+   "when": "slide3 from 0.65 s to 3.15 s as a ready-made loop, same volume rule",
+   "scripts": {},
+   "extra": true,
+   "seconds": 2.5,
+   "samples": 110250,
+   "channels": 1,
+   "peak_dbfs": -10.2,
+   "punch_db": -17.3
+  },
+  {
+   "cue": "splash",
+   "file": "splash.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 0.9,
+   "when": "Suggested: landing in the sea, with the splash animation (Main timeline.as:537)",
+   "scripts": {},
+   "extra": true,
+   "seconds": 1.33,
+   "samples": 58653,
+   "channels": 1,
+   "peak_dbfs": -3.0,
+   "punch_db": -11.3
+  },
+  {
+   "cue": "skip",
+   "file": "skip.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 0.8,
+   "when": "Suggested: bouncing off the sea (Main timeline.as:526)",
+   "scripts": {},
+   "extra": true,
+   "seconds": 0.467,
+   "samples": 20611,
+   "channels": 1,
+   "peak_dbfs": -3.1,
+   "punch_db": -13.3
+  },
+  {
+   "cue": "button",
+   "file": "button.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: button released",
+   "scripts": {},
+   "extra": true,
+   "seconds": 0.605,
+   "samples": 26681,
+   "channels": 1,
+   "peak_dbfs": -10.8,
+   "punch_db": -17.1
+  },
+  {
+   "cue": "button_over",
+   "file": "button_over.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: pointer enters a button",
+   "scripts": {},
+   "extra": true,
+   "seconds": 0.06,
+   "samples": 2646,
+   "channels": 1,
+   "peak_dbfs": -8.3,
+   "punch_db": -21.1
+  },
+  {
+   "cue": "achievement",
+   "file": "achievement.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: achievements screen after the results",
+   "scripts": {},
+   "extra": true,
+   "seconds": 2.27,
+   "samples": 100106,
+   "channels": 1,
+   "peak_dbfs": -8.1,
+   "punch_db": -14.0
+  },
+  {
+   "cue": "iceberg_crash",
+   "file": "iceberg_crash.ogg",
+   "kind": "sfx",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: outro frame 439, outro3anim frame 61",
+   "scripts": {},
+   "extra": true,
+   "seconds": 3.9,
+   "samples": 171990,
+   "channels": 1,
+   "peak_dbfs": -3.2,
+   "punch_db": -10.1
+  },
+  {
+   "cue": "intro",
+   "file": "intro.ogg",
+   "kind": "music",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: intro cartoon, 1331 frames, from frame 1",
+   "scripts": {},
+   "extra": true,
+   "seconds": 44.322,
+   "samples": 1954610,
+   "channels": 2,
+   "peak_dbfs": -4.5,
+   "lufs": -19.5
+  },
+  {
+   "cue": "outro",
+   "file": "outro.ogg",
+   "kind": "music",
+   "loop": false,
+   "volume": 1,
+   "when": "Suggested: outro from frame 1; bar 9 lands on the iceberg at frame 439",
+   "scripts": {},
+   "extra": true,
+   "seconds": 39.283,
+   "samples": 1732395,
+   "channels": 2,
+   "peak_dbfs": -9.6,
+   "lufs": -19.5
+  }
+ ]
+}
