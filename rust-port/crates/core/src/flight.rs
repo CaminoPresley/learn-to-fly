@@ -48,8 +48,8 @@ pub enum Phase {
 /// Something that began on this tick. Volumes are percent.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FlightEvent {
-    /// First tick: start `slide3`. While [`Phase::Slide`] lasts, loop it from 0.65 s after
-    /// 3.15 s and set its volume to [`Flight::slide_volume`].
+    /// First tick: start `slide3`. If [`Phase::Slide`] is still on after 3.15 s, switch to
+    /// `slide3_loop`. Keep the volume at [`Flight::slide_volume`].
     SlideStarted,
     /// Left the ramp: stop the slide sound, play `jump`, start the flight music, and show the
     /// hints if the option is on.
@@ -471,6 +471,11 @@ impl Flight {
     /// 0 when falling like a stone, 1 when fully carried by the glider.
     pub fn glide(&self) -> f64 {
         self.glide
+    }
+
+    /// Resistance as a fraction, as on the digital instruments. Negative while it helps.
+    pub fn drag(&self) -> f64 {
+        self.drag
     }
 
     /// Burning, so the flare shows and the jet sounds.

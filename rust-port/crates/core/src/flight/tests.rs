@@ -263,6 +263,36 @@ fn slow_or_steep_goes_in() {
 }
 
 #[test]
+fn landing_puts_the_rocket_out_first() {
+    let mut flight = landing(10.0, 90.0);
+    flight.setup.loadout.rocket = 2;
+    flight.rocket_on = true;
+    let burn = Input {
+        rocket: true,
+        ..Input::default()
+    };
+    let events = tick(&mut flight, burn);
+    assert_eq!(events, [FlightEvent::RocketOff, FlightEvent::Splashed]);
+    assert!(!flight.rocket_on());
+}
+
+#[test]
+fn the_sea_wraps_and_the_sky_darkens() {
+    let mut flight = airborne(Loadout::default());
+    flight.camera.offset = Vec2::new(220.0 - flight.position.x, 200.0 - flight.position.y);
+    flight.velocity.x = 40.0;
+    flight.sea_x = -1999.0;
+    tick(&mut flight, Input::default());
+    assert!((-10.0..0.0).contains(&flight.sea_x()), "{}", flight.sea_x());
+
+    for (feet, frame) in [(0.0, 1), (68.0, 1), (70.0, 3), (100.0, 25)] {
+        flight.position.y = flight.sea_y - feet * PIXELS_PER_FOOT;
+        tick(&mut flight, Input::default());
+        assert_eq!(flight.sky_frame(), frame, "{feet} ft");
+    }
+}
+
+#[test]
 fn landing_mixes_glide_into_the_water_speed() {
     let mut flight = landing(10.0, 90.0);
     flight.glide = 0.25;

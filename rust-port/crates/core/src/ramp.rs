@@ -223,8 +223,9 @@ impl Ramp {
         top.chain(end).collect()
     }
 
-    /// Placement of the stage's slope drawing. The other pieces have no art; draw them from
-    /// [`Ramp::outline`].
+    /// Placement of the original's slope drawing, one per stage. It is soft at this size:
+    /// `art/ramps/slope.png` is the same slope redrawn sharp, and `top.png` and `run-out.png` are
+    /// the other pieces. `art/index.json` gives their anchors on [`Ramp::outline`].
     pub fn image(&self) -> ImagePlacement {
         let slope = self.segments[1];
         let path = [

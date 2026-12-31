@@ -2,18 +2,42 @@ use crate::{
     shop::Item,
     stage::{AchievementFlags, Stage},
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::IgnoredAny};
 use std::f64::consts::PI;
 
-/// Owned upgrade levels. Level 1 is the starting state of every item.
+/// Reads a field, or takes its default if the value makes no sense, so that one damaged value
+/// does not cost the player the rest of the save.
+fn lenient<'de, D: Deserializer<'de>, T: Deserialize<'de> + Default>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Field<T> {
+        Good(T),
+        Bad(IgnoredAny),
+    }
+    Ok(match Field::deserialize(deserializer)? {
+        Field::Good(value) => value,
+        Field::Bad(_) => T::default(),
+    })
+}
+
+/// Owned upgrade levels. Level 1 is the starting state of every item; a damaged level reads as 0
+/// until [`SaveGame::repair`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Loadout {
+    #[serde(deserialize_with = "lenient")]
     pub ramp_height: u8,
+    #[serde(deserialize_with = "lenient")]
     pub ramp_acceleration: u8,
+    #[serde(deserialize_with = "lenient")]
     pub air_resistance: u8,
+    #[serde(deserialize_with = "lenient")]
     pub glider: u8,
+    #[serde(deserialize_with = "lenient")]
     pub fuel_capacity: u8,
+    #[serde(deserialize_with = "lenient")]
     pub rocket: u8,
 }
 
@@ -121,17 +145,25 @@ impl Loadout {
 #[serde(default)]
 pub struct SaveGame {
     /// Days begun.
+    #[serde(deserialize_with = "lenient")]
     pub day: u32,
+    #[serde(deserialize_with = "lenient")]
     pub cash: i64,
     /// Ramp chosen last (`lvlramp`).
+    #[serde(deserialize_with = "lenient")]
     pub stage: Stage,
+    #[serde(deserialize_with = "lenient")]
     pub loadout: Loadout,
+    #[serde(deserialize_with = "lenient")]
     pub achievements: AchievementFlags,
     /// Reached 6,000 ft.
+    #[serde(deserialize_with = "lenient")]
     pub game_finished: bool,
     /// Chose to go on after the ending.
+    #[serde(deserialize_with = "lenient")]
     pub keep_playing: bool,
     /// Notice boards already read: the introduction, the glider, the rocket.
+    #[serde(deserialize_with = "lenient")]
     pub boards_read: [bool; 3],
 }
 
@@ -146,7 +178,7 @@ impl SaveGame {
     /// Original bug, fixed: it only asked whether the welcome notice had been closed. With "skip
     /// cutscenes" on and "show controls" off that notice never appears, so Play wiped the save.
     pub fn can_continue(&self) -> bool {
-        self.boards_read[0] || self.day > 0
+        *self != Self::default()
     }
 
     /// Pulls values from a damaged or edited save back to ones the game can reach.
@@ -160,9 +192,9 @@ impl SaveGame {
         }
         self.cash = self.cash.clamp(0, MOST_CASH);
         self.day = self.day.min(MOST_DAYS);
-        // Between the two the penguin coasts towards the ending for good, and the original never
-        // saves there.
-        self.keep_playing |= self.game_finished;
+        // The two only differ while the ending plays: with one alone, the penguin would coast for
+        // good or never reach the ending.
+        self.keep_playing = self.game_finished;
     }
 }
 
@@ -199,6 +231,28 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_field_costs_only_itself() {
+        let text = r#"{"day":-3,"cash":250,"stage":"Ft99","boards_read":[true,true],
+            "loadout":{"glider":"two","rocket":3,"ramp_height":300},"game_finished":1,
+            "achievements":[[true,true,true,true],[true,false,false,false],[false,false,false,false],
+            [false,false,false,false],[false,false,false,false]],"unknown":{}}"#;
+        let mut save: SaveGame = serde_json::from_str(text).unwrap();
+        save.repair();
+        assert_eq!((save.day, save.cash, save.stage), (0, 250, Stage::Ft5));
+        assert_eq!(
+            save.loadout,
+            Loadout {
+                rocket: 3,
+                ..Loadout::default()
+            }
+        );
+        assert_eq!(save.achievements.total(), 5);
+        assert!(!save.game_finished && save.can_continue());
+        let save: SaveGame = serde_json::from_str(r#"{"cash":7,"loadout":null}"#).unwrap();
+        assert_eq!((save.cash, save.loadout), (7, Loadout::default()));
+    }
+
+    #[test]
     fn damaged_values_are_repaired() {
         let mut save = SaveGame {
             day: u32::MAX,
@@ -212,18 +266,54 @@ mod tests {
         assert_eq!((save.day, save.cash), (1_000_000, 1_000_000_000_000));
         assert!(save.keep_playing);
         assert_eq!((save.loadout.glider, save.loadout.rocket), (4, 1));
+        // Alone it would keep the ending from ever starting.
+        save.game_finished = false;
+        save.repair();
+        assert!(!save.keep_playing);
+    }
+
+    /// The numbers of `var name:Array = new Array(...)` in the original script.
+    fn table(name: &str) -> Vec<f64> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../scripts/Main timeline.as"
+        );
+        let script = std::fs::read(path).unwrap();
+        let script = String::from_utf8_lossy(&script);
+        let start = format!("var {name}:Array = new Array(");
+        let (_, rest) = script.split_once(&start).unwrap();
+        let (numbers, _) = rest.split_once(')').unwrap();
+        let number = |text: &str| match text.trim().split_once('/') {
+            Some((a, b)) => a.parse::<f64>().unwrap() / b.parse::<f64>().unwrap(),
+            None => text.trim().parse().unwrap(),
+        };
+        numbers.split(',').map(number).collect()
     }
 
     #[test]
-    fn stats_at_both_ends() {
-        let mut loadout = Loadout::default();
-        assert_eq!(loadout.slide(), 0.015);
-        assert_eq!(loadout.fuel_capacity(), 30);
-        assert_eq!(loadout.sink(), 0.0);
-        loadout.ramp_height = 11;
-        loadout.glider = 2;
-        assert_eq!(loadout.ramp_height_px(), 2000.0);
-        // atan(1 / 12) = 4.7636 degrees
-        assert!((loadout.sink() - 4.7636).abs() < 1e-4);
+    fn stats_match_the_script() {
+        let check = |name: &str, item: Item, stat: fn(&Loadout) -> f64| {
+            let expected = table(name);
+            assert_eq!(expected.len(), usize::from(item.max_level()), "{name}");
+            for (level, expected) in (1..).zip(expected) {
+                let mut loadout = Loadout::default();
+                *loadout.level_mut(item) = level;
+                let actual = stat(&loadout);
+                assert!(
+                    (actual - expected).abs() < 1e-12,
+                    "{name} {level}: {actual}"
+                );
+            }
+        };
+        check("srh", Item::RampHeight, Loadout::ramp_height_px);
+        check("srf", Item::RampAcceleration, Loadout::slide);
+        check("sre", Item::AirResistance, Loadout::air_friction);
+        check("srp", Item::FuelCapacity, |l| l.fuel_capacity().into());
+        check("sro", Item::Rocket, Loadout::rocket_power);
+        check("sgl", Item::Glider, |l| l.sink().to_radians().tan());
+        check("sgl1", Item::Glider, |l| l.glide_speeds().0);
+        check("sgl2", Item::Glider, |l| l.glide_speeds().1);
+        check("sgl3", Item::Glider, Loadout::speed_threshold);
+        check("sgl4", Item::Glider, Loadout::altimeter_scale);
     }
 }

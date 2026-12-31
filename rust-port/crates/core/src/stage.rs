@@ -129,7 +129,9 @@ mod tests {
     fn goals_match_the_stage_table() {
         let row = |stage: Stage| Achievement::ALL.map(|a| stage.goal(a));
         assert_eq!(row(Stage::Ft5), [40, 10, 45, 5]);
+        assert_eq!(row(Stage::Ft10), [200, 25, 70, 8]);
         assert_eq!(row(Stage::Ft20), [650, 45, 100, 15]);
+        assert_eq!(row(Stage::Ft35), [1500, 100, 150, 25]);
         assert_eq!(row(Stage::Ft50), [4000, 225, 225, 35]);
         assert_eq!(
             Stage::Ft35.goal_text(Achievement::Duration),

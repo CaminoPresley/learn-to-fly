@@ -155,6 +155,18 @@ mod tests {
     }
 
     #[test]
+    fn camera_follows_up_even_near_the_sea() {
+        let mut camera = Camera::default();
+        // 0.7 * (150 - 100) / 2.5 = 14 down.
+        camera.tick(Vec2::new(0.0, 100.0), 300.0);
+        assert_eq!(camera.offset.x, 0.0);
+        assert!((camera.offset.y - 14.0).abs() < 1e-9);
+        // Then 14 * 0.6 = 8.4, plus 0.28 * (150 - 114) = 10.08.
+        camera.tick(Vec2::new(0.0, 100.0), 300.0);
+        assert!((camera.offset.y - 14.0 - 18.48).abs() < 1e-9);
+    }
+
+    #[test]
     fn far_clouds_come_back_ahead_of_the_player() {
         let mut rng = Rng::new(3);
         let mut clouds = Clouds::new(5000.0, &mut rng);

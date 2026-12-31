@@ -69,10 +69,11 @@ pub struct Settlement {
 
 /// The game between flights.
 ///
-/// The original writes its save on two occasions only: when the shop opens and when progress is
-/// cleared. [`take_save`](Self::take_save) hands over what to write; call it after every method
-/// that returns a [`Screen`] and after [`clear_data`](Self::clear_data). Play always reloads the
-/// last written save, so leaving a flight through the menu loses that day.
+/// The original writes its save when the shop opens and when progress is cleared. This port also
+/// writes it when a day is paid and when the ending is reached, so closing the game on the award
+/// screen or under the ending loses nothing. [`take_save`](Self::take_save) hands over what to
+/// write; call it after every method that takes `&mut self`. Play always reloads the last written
+/// save, so leaving a flight through the menu loses that day.
 #[derive(Clone, Debug)]
 pub struct Campaign {
     state: SaveGame,
@@ -106,8 +107,12 @@ impl Campaign {
         std::mem::take(&mut self.unwritten).then(|| self.stored.clone())
     }
 
+    /// Stores the progress as it will be once everything owed is paid and the ending is over.
     fn save(&mut self) {
         self.stored = self.state.clone();
+        let owed = self.unpaid.iter().filter(|unpaid| **unpaid).count() as i64;
+        self.stored.cash += owed * self.state.stage.reward();
+        self.stored.keep_playing = self.state.game_finished;
         self.unwritten = true;
     }
 
@@ -133,6 +138,8 @@ impl Campaign {
     /// Yes on the clear data screen. The options are not touched.
     pub fn clear_data(&mut self) {
         self.state.reset();
+        self.unpaid = [false; 4];
+        self.last_speed = 0.0;
         self.save();
     }
 
@@ -249,8 +256,9 @@ impl Campaign {
             self.state.achievements.earn(result.stage, *achievement);
             self.unpaid[*achievement as usize] = true;
         }
+        self.save();
         let next = if earned.is_empty() {
-            self.open_shop()
+            Screen::Shop
         } else {
             Screen::Achievements
         };
@@ -298,18 +306,20 @@ impl Campaign {
         }
         self.state.cash += ENDING_CASH;
         self.state.game_finished = true;
+        self.save();
     }
 
     /// The buttons under the ending. Both go on with the game.
     ///
-    /// Original quirk, kept: only the shop writes the save, so going to the main menu instead
-    /// loses the ending, its $10,000 and that day.
+    /// Original bug, fixed: only the shop wrote the save, so going to the main menu instead lost
+    /// the ending, its $10,000 and that day.
     pub fn choose_ending(&mut self, choice: EndingChoice, flight: &Flight) -> Screen {
         self.last_speed = flight.speed();
         self.state.keep_playing = true;
+        self.save();
         match choice {
             EndingChoice::MainMenu => Screen::MainMenu,
-            EndingChoice::Shop => self.open_shop(),
+            EndingChoice::Shop => Screen::Shop,
         }
     }
 

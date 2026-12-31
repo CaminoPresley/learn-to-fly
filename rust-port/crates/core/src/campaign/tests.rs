@@ -80,7 +80,7 @@ fn new_game_skips_the_shop() {
 }
 
 #[test]
-fn saves_only_in_the_shop() {
+fn purchases_are_saved_at_the_next_shop_visit() {
     let mut campaign = in_shop(100);
     campaign.buy(Item::Glider, 2).unwrap();
     assert_eq!(campaign.take_save(), None);
@@ -107,8 +107,8 @@ fn payday() {
     assert_eq!(campaign.take_save().unwrap(), *campaign.state());
 }
 
-#[test]
-fn achievements_pay_once_through_the_award_screen() {
+/// A first ramp flight that earns something, just collected.
+fn award_day() -> (Campaign, Settlement) {
     let mut save = in_shop(0).state().clone();
     save.loadout = crate::Loadout {
         ramp_height: 6,
@@ -119,9 +119,67 @@ fn achievements_pay_once_through_the_award_screen() {
     };
     let mut campaign = Campaign::new(save);
     campaign.play();
+    campaign.take_save();
     let mut flight = finished_flight(&mut campaign);
     let settlement = campaign.collect(&mut flight).unwrap();
     assert_eq!(settlement.next, Screen::Achievements);
+    (campaign, settlement)
+}
+
+#[test]
+fn leaving_the_award_screen_loses_nothing() {
+    let (mut campaign, settlement) = award_day();
+    let total = settlement.payout + 25 * settlement.earned.len() as i64;
+    // Closed before a single plaque was taken.
+    let written = campaign.take_save().unwrap();
+    assert_eq!(written.cash, total);
+    let mut reopened = Campaign::new(written);
+    assert_eq!(reopened.play(), Screen::Shop);
+    assert_eq!(reopened.state().cash, total);
+
+    // Back to the menu after one of them.
+    let mut screen = campaign.awards();
+    while campaign.claim_award(&mut screen).is_none() {
+        screen.tick();
+    }
+    campaign.quit_to_menu(None);
+    assert_eq!(campaign.play(), Screen::Shop);
+    assert_eq!(campaign.state().cash, total);
+    campaign.finish_awards();
+    assert_eq!(campaign.state().cash, total);
+}
+
+#[test]
+fn clearing_a_played_game_starts_afresh() {
+    let (mut campaign, _) = award_day();
+    campaign.take_save();
+    campaign.clear_data();
+    assert_eq!(campaign.take_save(), Some(SaveGame::default()));
+    assert_eq!(campaign.play(), Screen::DayIntro);
+    assert_eq!(campaign.state(), &SaveGame::default());
+    let flight = campaign.start_flight(&mut Rng::new(1));
+    assert_eq!(flight.setup().carried_speed, 0.0);
+    assert_eq!(flight.setup().loadout, crate::Loadout::default());
+}
+
+#[test]
+fn speed_carries_over_from_a_flight_left_through_the_menu() {
+    let mut campaign = in_shop(0);
+    let mut rng = Rng::new(1);
+    let mut flight = campaign.start_flight(&mut rng);
+    for _ in 0..20 {
+        flight.tick(Default::default(), &mut rng);
+    }
+    assert!(flight.speed() > 5.0);
+    campaign.quit_to_menu(Some(&flight));
+    assert_eq!(campaign.play(), Screen::Shop);
+    let next = campaign.start_flight(&mut rng);
+    assert_eq!(next.setup().carried_speed, flight.speed());
+}
+
+#[test]
+fn achievements_pay_once_through_the_award_screen() {
+    let (mut campaign, settlement) = award_day();
     assert!(settlement.earned.contains(&Achievement::Speed));
     let mut screen = campaign.awards();
     while !screen.is_done() {
@@ -217,12 +275,17 @@ fn ending_and_after() {
     campaign.reach_ending();
     assert_eq!(campaign.state().cash, 10_500);
 
+    // Closing the window while the ending plays keeps it.
+    let written = campaign.take_save().unwrap();
+    assert!(written.game_finished && written.keep_playing);
+    assert_eq!(written.cash, 10_500);
+
     let mut to_menu = campaign.clone();
     let menu = to_menu.choose_ending(EndingChoice::MainMenu, &flight);
     assert_eq!(menu, Screen::MainMenu);
-    to_menu.play();
-    assert_eq!(to_menu.state().cash, 500);
-    assert!(!to_menu.state().game_finished);
+    assert_eq!(to_menu.take_save().unwrap(), written);
+    assert_eq!(to_menu.play(), Screen::Shop);
+    assert_eq!(to_menu.state(), &written);
 
     let shop = campaign.choose_ending(EndingChoice::Shop, &flight);
     assert_eq!(shop, Screen::Shop);
