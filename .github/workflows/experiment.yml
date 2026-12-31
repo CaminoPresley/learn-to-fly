@@ -36,17 +36,18 @@ jobs:
           mkdir -p game/game && cp hello game/game/hello && tar -C game -czf home/game.tar.gz game
           cat > run.sh <<'S'
           set -x
-          if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q >/dev/null; apt-get install -qy nautilus xvfb xauth openbox xdotool dbus-x11 imagemagick fuse3 file shared-mime-info adwaita-icon-theme libglib2.0-bin >/dev/null
-          else dnf install -qy nautilus xorg-x11-server-Xvfb xauth openbox xdotool dbus-x11 dbus-daemon ImageMagick fuse3 file shared-mime-info glib2 procps-ng >/dev/null; fi
+          if command -v apt-get; then export DEBIAN_FRONTEND=noninteractive; apt-get update -q >/dev/null; apt-get install -qy nautilus xvfb xauth openbox xdotool dbus-x11 imagemagick fuse3 file shared-mime-info libglib2.0-bin xdg-utils ubuntu-session gnome-session-common >/dev/null
+          else dnf install -qy nautilus xorg-x11-server-Xvfb xauth openbox xdotool dbus-x11 dbus-daemon ImageMagick fuse3 file shared-mime-info glib2 procps-ng xdg-utils gnome-session >/dev/null; fi
           useradd -m u; cp -a /work/home /home/u/dl; chown -R u /home/u/dl; dbus-uuidgen --ensure
           runuser -u u -- env HOME=/home/u xvfb-run -a -s "-screen 0 1200x800x24" dbus-run-session bash /work/gui.sh
           S
           cat > gui.sh <<'S'
-          export GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
+          export XDG_CURRENT_DESKTOP=GNOME GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
           cd ~; touch /work/out/marker
           openbox & sleep 1
           nautilus --version
-          for f in elf-noexec elf-exec noexec.AppImage exec.AppImage game.tar.gz hello; do
+          xdg-mime query default application/x-compressed-tar || gio mime application/x-compressed-tar
+          for f in game.tar.gz hello; do
             before=$(wc -l < /work/out/marker)
             p=$(find "$HOME/dl" -name "$f" | head -1)
             [ -n "$p" ] || { echo "RESULT $f: missing"; continue; }
