@@ -5,7 +5,6 @@ from html import escape
 
 # Colours sampled from the author's pack, so new art sits beside it.
 ICE = "#d8f0f2"
-ICE_EDGE = "#c4d3d5"
 SNOW_LINE = "#c3c8ca"
 BODY = "#444444"
 BODY_LIGHT = "#666666"

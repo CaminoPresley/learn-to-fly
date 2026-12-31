@@ -1,6 +1,8 @@
 """Flight scene: sky, clouds, sea, ramps and effects."""
 import math
 import random
+import re
+from pathlib import Path
 
 from lib import *
 
@@ -106,13 +108,16 @@ def sea():
 
 # ---- ramps ------------------------------------------------------------------
 
-# The slide surface, as rebuilt in `crates/core/src/ramp.rs` (TOP and RUN_OUT there).
-TOP = [(0, 0), (280, 0), (295, 0.5), (305, 1.3), (315, 1.9), (325, 2.4), (335, 3.2), (345, 5.3), (355, 8.9),
-       (365, 14), (375, 20.9), (385, 30), (388, 33)]
-RUN_OUT = [(0, 0), (15.6, 12.9), (35.6, 25.35), (55.6, 35.15), (75.6, 42.5), (95.6, 48.1), (115.6, 51.9),
-           (135.6, 54.2), (155.6, 55.5), (162.6, 55.6), (175.6, 55.3), (195.6, 53.9), (215.6, 51.7),
-           (235.6, 48.6), (255.6, 44.8), (275.6, 40.5), (295.6, 35.6), (315.6, 30.5), (335.6, 25.1),
-           (355.6, 19.7), (375.6, 14.3), (395.6, 8.8), (415.1, 3.5)]
+def surface_table(name):
+    """A table of the slide surface, read from the game so that the art cannot drift from it."""
+    source = (Path(__file__).parents[2] / "crates/core/src/ramp.rs").read_text()
+    values = dict(re.findall(r"const (\w+): f64 = ([\d.]+);", source))
+    rows = re.search(rf"const {name}: .*?= \[(.*?)\n\];", source, re.S)[1]
+    return [tuple(float(values.get(v, v)) for v in row) for row in re.findall(r"\(([\w.]+), ([\w.]+)\)", rows)]
+
+
+TOP = surface_table("TOP")
+RUN_OUT = surface_table("RUN_OUT")
 # The pack's ramps are drawn at 2.875 px per image pixel; this is their snow at that size.
 DRIFT = dict(thick=62, grain=30, icicles=0.3, bump=6, long=92, edge=2)
 

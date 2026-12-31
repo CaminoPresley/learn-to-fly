@@ -414,10 +414,6 @@ def stage_select():
 # ---- hints, options, erase --------------------------------------------------
 
 
-def tilt_icon(x, y, r, mood=None):
-    return at(x, y, penguin(0, 15, 30, mood=mood), r=r)
-
-
 def hints():
     def panel(w, h):
         return rect(2, 2, w - 4, h - 4, "#0b2438", r=10, opacity=0.78) + rect(4, 4, w - 8, h - 8, "none", r=8, stroke="#d9f1ff", stroke_width=1.2, opacity=0.6)

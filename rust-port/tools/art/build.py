@@ -3,7 +3,7 @@
 
     tools/art/build.py              rebuild everything
     tools/art/build.py --sheets D   also write contact sheets and composed screens to folder D
-    tools/art/build.py --only sea   rebuild names starting with "sea"
+    tools/art/build.py --only sea   rebuild only names starting with "sea"; leaves index.json alone
 """
 import argparse
 import importlib
@@ -108,13 +108,15 @@ def main():
         importlib.import_module(m).build()
     names = []
     for a in lib.ART:
+        if args.only and not a["name"].startswith(args.only):
+            continue
         f = HERE / "svg" / (a["name"] + ".svg")
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(a["svg"])
-        if not args.only or a["name"].startswith(args.only):
-            names.append(a["name"] + ".svg")
+        names.append(a["name"] + ".svg")
     render(ROOT / "assets/art", HERE / "svg", names)
-    (ROOT / "assets/art/index.json").write_text(index())
+    if not args.only:
+        (ROOT / "assets/art/index.json").write_text(index())
     if args.sheets:
         import contact
         import mocks
