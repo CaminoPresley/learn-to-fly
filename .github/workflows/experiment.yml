@@ -2,6 +2,7 @@ name: Double-click experiment
 on:
   push:
     branches: [rust-port-ci]
+    paths: [.github/workflows/experiment.yml]
 permissions:
   contents: read
 jobs:
