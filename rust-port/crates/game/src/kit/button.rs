@@ -47,6 +47,12 @@ impl Default for Button {
     }
 }
 
+/// A question or a panel over the screen. While it is shown, keys press only the buttons inside it
+/// and nothing behind it hears them.
+#[derive(Component)]
+#[require(Visibility)]
+pub struct Modal;
+
 /// Sent to a [`Button`] when it is pressed and let go, or one of its keys is pressed.
 #[derive(EntityEvent, Clone, Copy, Debug)]
 pub struct Clicked {
@@ -88,10 +94,26 @@ impl Art {
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(
         PreUpdate,
-        (find_hovered, press, show_state)
+        (wait_for_the_stage, find_hovered, press, show_state)
             .chain()
             .in_set(KitSystems::Buttons),
     );
+}
+
+/// Nothing can be pressed while snow covers the stage, nor on the black bars beside it. Held keys
+/// stay held, so the player can already steer when a flight comes into view.
+fn wait_for_the_stage(
+    director: Director,
+    pointer: Res<Pointer>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+) {
+    if director.is_covered() {
+        mouse.clear();
+        keys.clear();
+    } else if pointer.position.is_none() {
+        mouse.clear_just_pressed(MouseButton::Left);
+    }
 }
 
 fn find_hovered(
@@ -123,14 +145,21 @@ fn press(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     director: Director,
     mut buttons: Query<(Entity, &Button, &mut ButtonState, &InheritedVisibility)>,
+    modals: Query<(Entity, &InheritedVisibility), With<Modal>>,
+    parents: Query<&ChildOf>,
     mut held: Local<Option<Entity>>,
     mut sound: Sound,
 ) {
     if mouse.just_pressed(MouseButton::Left) {
         *held = pointer.over;
     }
+    let open: Vec<Entity> = modals
+        .iter()
+        .filter(|(_, visible)| visible.get())
+        .map(|(modal, _)| modal)
+        .collect();
     for (entity, button, mut state, visible) in &mut buttons {
-        let active = button.enabled && visible.get() && !director.is_leaving();
+        let active = button.enabled && visible.get() && !director.is_covered();
         let over = active && pointer.over == Some(entity);
         let holding = *held == Some(entity);
         let fresh = match (over, mouse.pressed(MouseButton::Left)) {
@@ -145,15 +174,21 @@ fn press(
         }
         state.set_if_neq(fresh);
         let clicked = over && holding && mouse.just_released(MouseButton::Left);
+        let hears_keys = active
+            && !button.keys.is_empty()
+            && (open.is_empty() || parents.iter_ancestors(entity).any(|e| open.contains(&e)));
         // Used up here, so that the next scene, which may start in this frame, does not answer the
         // same key.
-        let by_key = active && button.keys.iter().any(|key| keys.clear_just_pressed(*key));
+        let by_key = hears_keys && button.keys.iter().any(|key| keys.clear_just_pressed(*key));
         if clicked || by_key {
             if button.audible {
                 sound.play(Cue::Button);
             }
             commands.trigger(Clicked { entity });
         }
+    }
+    if !open.is_empty() {
+        keys.clear();
     }
     if !mouse.pressed(MouseButton::Left) {
         *held = None;
@@ -187,5 +222,76 @@ fn show_state(
             SystemCursorIcon::Default
         };
         commands.entity(*window).insert(CursorIcon::System(icon));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kit::{Mixer, Scene, scene::Curtain};
+
+    #[derive(Resource, Default)]
+    struct Pressed(Vec<&'static str>);
+
+    /// Enough of the game to press buttons by key, without a window.
+    fn app() -> App {
+        let mut app = App::new();
+        app.init_resource::<Pointer>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Curtain>()
+            .init_resource::<NextState<Scene>>()
+            .init_resource::<Mixer>()
+            .init_resource::<Pressed>()
+            .add_systems(PreUpdate, (wait_for_the_stage, press).chain());
+        app
+    }
+
+    fn button(key: KeyCode) -> Button {
+        Button {
+            keys: vec![key],
+            ..default()
+        }
+    }
+
+    fn tap(app: &mut App, key: KeyCode) -> Vec<&'static str> {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        keys.press(key);
+        app.update();
+        std::mem::take(&mut app.world_mut().resource_mut::<Pressed>().0)
+    }
+
+    #[test]
+    fn a_dialog_owns_the_keyboard() {
+        let mut app = app();
+        let world = app.world_mut();
+        let note = |name: &'static str| {
+            move |_: On<Clicked>, mut pressed: ResMut<Pressed>| pressed.0.push(name)
+        };
+        world
+            .spawn((button(KeyCode::Enter), InheritedVisibility::VISIBLE))
+            .observe(note("ready"));
+        let modal = world.spawn((Modal, InheritedVisibility::HIDDEN)).id();
+        world
+            .spawn((
+                button(KeyCode::Escape),
+                InheritedVisibility::VISIBLE,
+                ChildOf(modal),
+            ))
+            .observe(note("no"));
+        assert_eq!(tap(&mut app, KeyCode::Enter), ["ready"]);
+
+        app.world_mut()
+            .entity_mut(modal)
+            .insert(InheritedVisibility::VISIBLE);
+        assert!(tap(&mut app, KeyCode::Enter).is_empty());
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert_eq!(
+            keys.get_just_pressed().len(),
+            0,
+            "the screen behind hears nothing"
+        );
+        assert_eq!(tap(&mut app, KeyCode::Escape), ["no"]);
     }
 }

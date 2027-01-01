@@ -2,11 +2,11 @@
 //! while pointed at (`Main timeline.as:1187`), and Escape keeps it open.
 use super::{
     motion::smooth,
-    widgets::{Modal, Paint, drawer, panel, text_button},
+    widgets::{Paint, drawer, panel, text_button},
 };
 use crate::kit::{
-    Align, Art, Button, ButtonState, Clicked, Director, Game, HitArea, Label, Pointer, Scene,
-    Sound, at, hex, write, z,
+    Align, Art, Button, ButtonState, Clicked, Director, Disk, Game, HitArea, Label, Modal, Pointer,
+    Scene, Sound, at, hex, write, z,
 };
 use bevy::{
     ecs::hierarchy::ChildSpawnerCommands,
@@ -95,6 +95,7 @@ pub(super) fn plugin(app: &mut App) {
             (
                 (press_escape, place, show_values, highlight, show_question).chain(),
                 show_for_scene.run_if(state_changed::<Scene>),
+                show_exits,
             ),
         );
 }
@@ -191,6 +192,7 @@ fn spawn_question(parent: &mut ChildSpawnerCommands, art: &Art) {
     parent
         .spawn((
             QuestionPanel,
+            Modal,
             HitArea { rect: area },
             Transform::from_translation(at(0.0, HEIGHT - 114.0, 10.0)),
             Visibility::Hidden,
@@ -203,18 +205,24 @@ fn spawn_question(parent: &mut ChildSpawnerCommands, art: &Art) {
             parent.spawn((
                 QuestionTitle,
                 line(13.0, "#ffffff"),
-                Transform::from_translation(at(107.0, 30.0, 1.0)),
+                Transform::from_translation(at(107.0, 27.0, 1.0)),
             ));
             parent.spawn((
                 QuestionDetail,
                 line(10.0, "#bfe3f5"),
-                Transform::from_translation(at(107.0, 48.0, 1.0)),
+                Transform::from_translation(at(107.0, 42.0, 1.0)),
             ));
             parent
                 .spawn(art.button("common/button-yes", 58.0, 82.0, 2.0))
                 .observe(confirm);
             parent
-                .spawn(art.button("common/button-no", 156.0, 82.0, 2.0))
+                .spawn(art.button_with_keys(
+                    "common/button-no",
+                    156.0,
+                    82.0,
+                    2.0,
+                    &[KeyCode::Escape],
+                ))
                 .observe(ask(Question::None));
         });
 }
@@ -226,17 +234,37 @@ struct QuestionPanel;
 fn show_for_scene(
     scene: Res<State<Scene>>,
     mut drawer: Single<(&mut Drawer, &mut Question, &mut Visibility)>,
-    mut exits: Query<(&Exit, &mut Visibility), Without<Drawer>>,
 ) {
     let (state, question, visibility) = &mut *drawer;
     let shown = !matches!(scene.get(), Scene::Boot | Scene::Intro);
     **visibility = visible(shown);
     state.pinned = false;
     **question = Question::None;
+}
+
+/// On the way into the ending there is no way out: it comes only once, and is already saved.
+fn show_exits(
+    scene: Res<State<Scene>>,
+    game: Res<Game>,
+    mut question: Single<&mut Question>,
+    mut exits: Query<(&Exit, &mut Visibility)>,
+) {
+    let ending = flies_into_the_ending(*scene.get(), &game);
+    if ending && **question == Question::Leave {
+        **question = Question::None;
+    }
     let at_title = *scene.get() == Scene::MainMenu;
     for (exit, mut visibility) in &mut exits {
-        *visibility = visible(matches!(exit, Exit::Game) == at_title);
+        let shown = match exit {
+            Exit::Menu => !at_title && !ending,
+            Exit::Game => at_title,
+        };
+        visibility.set_if_neq(visible(shown));
     }
+}
+
+fn flies_into_the_ending(scene: Scene, game: &Game) -> bool {
+    scene == Scene::Flight && game.is_ending()
 }
 
 fn visible(shown: bool) -> Visibility {
@@ -275,11 +303,10 @@ fn press_escape(
     mouse: Res<ButtonInput<MouseButton>>,
     pointer: Res<Pointer>,
     scene: Res<State<Scene>>,
-    modal: Query<(), With<Modal>>,
     areas: Query<&ChildOf>,
-    mut drawer: Single<(Entity, &mut Drawer, &mut Question)>,
+    mut drawer: Single<(Entity, &mut Drawer)>,
 ) {
-    let (entity, drawer, question) = &mut *drawer;
+    let (entity, drawer) = &mut *drawer;
     if drawer.pinned && mouse.just_pressed(MouseButton::Left) {
         let inside = pointer.over.is_some_and(|over| {
             over == *entity || areas.iter_ancestors(over).any(|above| above == *entity)
@@ -291,13 +318,8 @@ fn press_escape(
         scene.get(),
         Scene::Boot | Scene::Intro | Scene::EraseData | Scene::Flight
     );
-    if !keys.just_pressed(KeyCode::Escape) || taken || !modal.is_empty() {
-        return;
-    }
-    if **question == Question::None {
+    if keys.just_pressed(KeyCode::Escape) && !taken {
         drawer.pinned = !drawer.pinned;
-    } else {
-        **question = Question::None;
     }
 }
 
@@ -387,6 +409,7 @@ fn show_question(
     question: Single<&Question>,
     scene: Res<State<Scene>>,
     game: Res<Game>,
+    disk: Res<Disk>,
     mut panel: Single<&mut Visibility, With<QuestionPanel>>,
     mut title: TitleLine,
     mut detail: Single<&mut Label, With<QuestionDetail>>,
@@ -394,20 +417,23 @@ fn show_question(
     panel.set_if_neq(visible(**question != Question::None));
     let (line, small) = match **question {
         Question::None => return,
-        Question::Leave => ("Back to the main menu?", what_is_lost(*scene.get(), &game)),
+        Question::Leave => (
+            "Back to the main menu?",
+            what_is_lost(*scene.get(), &game, &disk),
+        ),
         Question::Erase => ("Erase everything?", "Upgrades, money, achievements."),
-        Question::Quit => ("Quit the game?", "Your progress is saved."),
+        Question::Quit => ("Quit the game?", disk.status()),
     };
     write(&mut title, line);
     write(&mut detail, small);
 }
 
 /// Leaving undoes whatever the campaign has not saved yet.
-fn what_is_lost(scene: Scene, game: &Game) -> &'static str {
+fn what_is_lost(scene: Scene, game: &Game, disk: &Disk) -> &'static str {
     match scene {
-        Scene::Flight => "This flight will not count.",
+        Scene::Flight => game.lost_with_the_flight(),
         _ if game.campaign.has_unsaved_purchases() => "Today's shopping will be undone.",
-        _ => "Your progress is saved.",
+        _ => disk.status(),
     }
 }
 
@@ -428,6 +454,7 @@ fn confirm(
             return;
         }
         Question::Erase => game.campaign.clear_data(),
+        Question::Leave if flies_into_the_ending(*scene.get(), game) => return,
         Question::Leave => {}
     }
     let flying = matches!(scene.get(), Scene::Flight | Scene::Ending);

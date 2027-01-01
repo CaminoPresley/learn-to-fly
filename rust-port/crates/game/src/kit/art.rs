@@ -1,5 +1,8 @@
 //! Pictures from `assets/art/index.json`.
-use super::{Align, Face, Label, at, hex};
+//!
+//! Only those of the present scene, and of the one being called for, are kept: all of them would
+//! take about 350 MB. [`needs`] says which scene draws what.
+use super::{Align, Face, Label, Scene, at, hex, scene::Curtain};
 use crate::embedded::ASSETS;
 use bevy::{
     asset::RenderAssetUsages,
@@ -16,7 +19,7 @@ use serde_json::Value;
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
-    mpsc::{Receiver, channel},
+    mpsc::{Receiver, SyncSender, sync_channel},
 };
 
 /// One picture, or a sheet of animation frames. Sizes and points are in stage pixels.
@@ -158,20 +161,149 @@ impl Picture {
     }
 }
 
-/// All pictures, by name: `art.get("hud/basic-panel")`.
+/// Starts of the names of the pictures a scene draws. In debug builds [`Art::get`] panics on any
+/// other, so a scripted run through a scene shows what is missing here.
+fn needs(scene: Scene) -> &'static [&'static str] {
+    match scene {
+        Scene::Boot => &["player/penguin"],
+        Scene::Intro => &["intro/", "day/penguin-walk", "effects/dust"],
+        Scene::MainMenu => &[
+            "title/background",
+            "title/button-",
+            "title/logo-",
+            "clouds/",
+        ],
+        Scene::EraseData => &["erase/", "title/background", "clouds/"],
+        Scene::Shop => &["shop/", "shop-icons/", "effects/dust"],
+        Scene::StageSelect => &["stage/", "stage-select/", "achievement-icons/", "clouds/"],
+        Scene::DayIntro => &["day/", "clouds/"],
+        Scene::Flight => &[
+            "sky/",
+            "clouds/",
+            "sea/",
+            "ramps/top",
+            "ramps/slope",
+            "ramps/run-out",
+            "effects/splash",
+            "effects/jet-",
+            "effects/slide-spray",
+            "player/",
+            "gliders/",
+            "rockets/",
+            "hud/",
+            "hints/",
+            "results/",
+        ],
+        Scene::Achievements => &["awards/", "achievement-icons/"],
+        Scene::Ending => &[
+            "outro/",
+            "ending/iceberg-debris-",
+            "sky/sky-0-ground",
+            "sky/wind-streaks",
+            "clouds/",
+            "sea/",
+            "effects/splash",
+            "effects/jet-",
+            "effects/dust",
+            "player/",
+            "gliders/",
+            "rockets/",
+        ],
+    }
+}
+
+/// The options, their questions and the snow are never far.
+const ALWAYS: [&str; 2] = ["options/", "common/"];
+
+/// What probably follows, loaded while the player watches a scene that he can leave at once.
+fn ahead(scene: Scene) -> Option<Scene> {
+    match scene {
+        Scene::Intro => Some(Scene::MainMenu),
+        Scene::DayIntro => Some(Scene::Flight),
+        _ => None,
+    }
+}
+
+/// The present scene, the one called for, and the one after.
+type Scenes = [Option<Scene>; 3];
+
+/// Place in `scenes` of the first that draws this picture.
+fn wanted(scenes: &Scenes, name: &str) -> Option<usize> {
+    let starts = |list: &[&str]| list.iter().any(|start| name.starts_with(start));
+    if starts(&ALWAYS) {
+        return Some(0);
+    }
+    scenes
+        .iter()
+        .position(|scene| scene.is_some_and(|scene| starts(needs(scene))))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stored {
+    No,
+    Coming,
+    Yes,
+}
+
+struct File {
+    job: Arc<Job>,
+    stored: Stored,
+}
+
+/// The pictures, by name: `art.get("hud/basic-panel")`.
 #[derive(Resource)]
 pub struct Art {
     pictures: HashMap<String, Picture>,
-    total: usize,
-    loaded: usize,
+    files: HashMap<String, File>,
+    scenes: Scenes,
+    sender: SyncSender<(String, Image)>,
 }
 
 impl Art {
-    /// Panics on an unknown name, which `tests::every_name_in_the_code_exists` catches.
     pub fn get(&self, name: &str) -> &Picture {
+        debug_assert!(
+            wanted(&self.scenes, name).is_some(),
+            "{name} is missing from the needs of {:?}",
+            self.scenes
+        );
         self.pictures
             .get(name)
             .unwrap_or_else(|| panic!("no picture called {name}"))
+    }
+
+    /// Whether everything a scene draws is there.
+    pub fn is_ready_for(&self, scene: Scene) -> bool {
+        let scenes = [Some(scene), None, None];
+        self.files
+            .iter()
+            .all(|(name, file)| file.stored == Stored::Yes || wanted(&scenes, name).is_none())
+    }
+
+    /// Fetches what these scenes need and throws out the rest.
+    fn arrange(&mut self, scenes: Scenes, images: &mut Assets<Image>) {
+        self.scenes = scenes;
+        let mut missing = Vec::new();
+        for (name, file) in &mut self.files {
+            match (wanted(&scenes, name), file.stored) {
+                (Some(rank), Stored::No) => {
+                    file.stored = Stored::Coming;
+                    missing.push((rank, file.job.clone()));
+                }
+                (None, Stored::Yes) => {
+                    file.stored = Stored::No;
+                    // Removing it would leave it on the graphics card for as long as there is a
+                    // handle (`extract_render_asset`), so a single pixel takes its place.
+                    images.insert(&file.job.handle, Image::transparent()).ok();
+                }
+                _ => {}
+            }
+        }
+        // What is waited for comes first.
+        missing.sort_by(|a, b| (a.0, &a.1.path).cmp(&(b.0, &b.1.path)));
+        fetch(
+            missing.into_iter().map(|(_, job)| job).collect(),
+            &self.sender,
+        );
     }
 
     /// The picture with its registration point at a stage position.
@@ -199,10 +331,6 @@ impl Art {
             Transform::from_translation(at(position.x, position.y, z)),
         )
     }
-
-    pub fn is_loaded(&self) -> bool {
-        self.loaded == self.total
-    }
 }
 
 fn file(path: &str) -> &'static [u8] {
@@ -214,8 +342,8 @@ fn file(path: &str) -> &'static [u8] {
 }
 
 /// What to do with a file once it is decoded.
-#[derive(Clone)]
 struct Job {
+    name: String,
     path: String,
     handle: Handle<Image>,
     crop: Option<[usize; 4]>,
@@ -227,13 +355,15 @@ struct Job {
 
 /// Images at this many pixels per stage pixel look sharp in a 2560 px wide window.
 const PACK_DENSITY: f32 = 4.0;
+/// These only change from top to bottom, so one column of each is kept: 38 MB less.
+const SKIES: &str = "sky/sky-";
 /// Each level halves the picture, so small windows do not shimmer.
 const MIP_LEVELS: u32 = 3;
 
-fn parse(index: &str, images: &Assets<Image>) -> (HashMap<String, Picture>, Vec<Job>) {
+fn parse(index: &str, images: &Assets<Image>) -> (HashMap<String, Picture>, HashMap<String, File>) {
     let index: Value = serde_json::from_str(index).expect("index.json is valid");
     let mut pictures = HashMap::default();
-    let mut jobs = Vec::new();
+    let mut files = HashMap::default();
     for info in index["images"].as_array().expect("a list of images") {
         let path = info["path"].as_str().expect("a path");
         let pair = |key: &str| {
@@ -244,8 +374,13 @@ fn parse(index: &str, images: &Assets<Image>) -> (HashMap<String, Picture>, Vec<
             ))
         };
         let mut size = pair("size").expect("a size");
+        let name = path
+            .trim_start_matches("art/")
+            .trim_end_matches(".png")
+            .to_owned();
         let handle = images.reserve_handle();
         let mut job = Job {
+            name: name.clone(),
             path: path.into(),
             handle: handle.clone(),
             crop: None,
@@ -273,15 +408,14 @@ fn parse(index: &str, images: &Assets<Image>) -> (HashMap<String, Picture>, Vec<
             } else {
                 drawing
             };
+        } else if name.starts_with(SKIES) {
+            pixels.x = 1.0;
+            job.crop = Some([0, 0, 1, pixels.y as usize]);
         }
         let sheet = &info["frames"];
         let number = |key: &str, default: f64| sheet[key].as_f64().unwrap_or(default);
-        let name = path
-            .trim_start_matches("art/")
-            .trim_end_matches(".png")
-            .to_owned();
         pictures.insert(
-            name,
+            name.clone(),
             Picture {
                 image: handle,
                 size,
@@ -294,9 +428,13 @@ fn parse(index: &str, images: &Assets<Image>) -> (HashMap<String, Picture>, Vec<
                 info: info.clone(),
             },
         );
-        jobs.push(job);
+        let file = File {
+            job: Arc::new(job),
+            stored: Stored::No,
+        };
+        files.insert(name, file);
     }
-    (pictures, jobs)
+    (pictures, files)
 }
 
 /// RGBA pixels, not premultiplied.
@@ -365,59 +503,67 @@ impl Pixels {
         }
     }
 
-    /// Gives clear pixels the colour of their neighbours. They are black in the files, which
-    /// would show as a dark rim once the edge is filtered.
+    /// Gives clear pixels the colour of a neighbour up to two pixels away. They are black in the
+    /// files, which would show as a dark rim once the edge is filtered.
     fn bleed(&mut self) {
-        for _ in 0..2 {
-            let before = self.data.clone();
-            let colored = |i: usize| before[i + 3] > 0 || before[i..i + 3].iter().any(|c| *c > 0);
-            for y in 0..self.height {
-                for x in 0..self.width {
-                    let here = (y * self.width + x) * 4;
-                    if colored(here) {
-                        continue;
-                    }
-                    let (mut sum, mut count) = ([0u32; 3], 0);
-                    for ny in y.saturating_sub(1)..(y + 2).min(self.height) {
-                        for nx in x.saturating_sub(1)..(x + 2).min(self.width) {
-                            let there = (ny * self.width + nx) * 4;
-                            if colored(there) {
-                                for (sum, value) in sum.iter_mut().zip(&before[there..]) {
-                                    *sum += u32::from(*value);
-                                }
-                                count += 1;
-                            }
-                        }
-                    }
-                    for (i, sum) in sum.iter().enumerate() {
-                        if let Some(mean) = sum.checked_div(count) {
-                            self.data[here + i] = mean as u8;
-                        }
-                    }
-                }
-            }
+        let (pixels, _) = self.data.as_chunks_mut::<4>();
+        if !pixels.contains(&[0; 4]) {
+            return;
+        }
+        for row in pixels.chunks_exact_mut(self.width) {
+            let mut ahead = Trail::default();
+            row.iter_mut().for_each(|pixel| ahead.pass(pixel));
+            let mut back = Trail::default();
+            row.iter_mut().rev().for_each(|pixel| back.pass(pixel));
+        }
+        let mut down = vec![Trail::default(); self.width];
+        for row in pixels.chunks_exact_mut(self.width) {
+            row.iter_mut().zip(&mut down).for_each(|(p, t)| t.pass(p));
+        }
+        let mut up = vec![Trail::default(); self.width];
+        for row in pixels.chunks_exact_mut(self.width).rev() {
+            row.iter_mut().zip(&mut up).for_each(|(p, t)| t.pass(p));
         }
     }
 
-    fn into_image(self, tiled: [bool; 2]) -> Image {
-        let levels = MIP_LEVELS.min(self.width.min(self.height).ilog2() + 1);
+    /// Appends half-sized copies, each made from the one before. Returns how many levels there
+    /// are now.
+    fn add_levels(&mut self, levels: u32) -> u32 {
+        let levels = levels.min(self.width.min(self.height).ilog2() + 1);
+        self.data.reserve_exact(self.data.len() / 3 + 64);
+        let (mut width, mut height, mut start) = (self.width, self.height, 0);
+        for _ in 1..levels {
+            let end = start + width * height * 4;
+            for y in 0..height / 2 {
+                for x in 0..width / 2 {
+                    let first = start + (y * 2 * width + x * 2) * 4;
+                    let pixel = |at: usize| -> [u8; 4] {
+                        [0, 1, 2, 3].map(|channel| self.data[at + channel])
+                    };
+                    let below = first + width * 4;
+                    let four = [first, first + 4, below, below + 4].map(pixel);
+                    self.data.extend(average(four));
+                }
+            }
+            (width, height, start) = (width / 2, height / 2, end);
+        }
+        levels
+    }
+
+    fn into_image(mut self, tiled: [bool; 2]) -> Image {
+        let levels = self.add_levels(MIP_LEVELS);
         let size = Extent3d {
             width: self.width as u32,
             height: self.height as u32,
             depth_or_array_layers: 1,
         };
-        let mut chain = vec![self];
-        for _ in 1..levels {
-            let last = &chain[chain.len() - 1];
-            chain.push(last.shrunk(last.width / 2, last.height / 2));
-        }
         let mut image = Image::new_uninit(
             size,
             TextureDimension::D2,
             TextureFormat::Rgba8UnormSrgb,
             RenderAssetUsages::RENDER_WORLD,
         );
-        image.data = Some(chain.into_iter().flat_map(|level| level.data).collect());
+        image.data = Some(self.data);
         image.texture_descriptor.mip_level_count = levels;
         let [across, down] = tiled.map(|tiled| {
             if tiled {
@@ -436,6 +582,50 @@ impl Pixels {
         });
         image
     }
+}
+
+/// The last colour met on a walk over pixels, for [`Pixels::bleed`].
+#[derive(Clone, Copy, Default)]
+struct Trail {
+    color: [u8; 3],
+    /// How many more clear pixels it may be given to.
+    reach: u8,
+}
+
+impl Trail {
+    fn pass(&mut self, pixel: &mut [u8; 4]) {
+        if pixel[3] > 0 {
+            *self = Self {
+                color: [pixel[0], pixel[1], pixel[2]],
+                reach: 2,
+            };
+        } else if *pixel == [0; 4] {
+            if self.reach > 0 {
+                self.reach -= 1;
+                pixel[..3].copy_from_slice(&self.color);
+            }
+        } else {
+            // Coloured on an earlier walk. Passing that on fills the corners.
+            *self = Self {
+                color: [pixel[0], pixel[1], pixel[2]],
+                reach: 1,
+            };
+        }
+    }
+}
+
+/// Mean of four pixels, weighted by opacity. Clear ones count just enough to pass on the colour
+/// of fully clear areas.
+fn average(four: [[u8; 4]; 4]) -> [u8; 4] {
+    let sum = |value: &dyn Fn(&[u8; 4]) -> u32| four.iter().map(value).sum::<u32>();
+    let alpha = sum(&|p| p[3].into());
+    if alpha == 4 * 255 {
+        return [0, 1, 2, 3].map(|i| ((sum(&|p| p[i].into()) + 2) / 4) as u8);
+    }
+    let weight = |p: &[u8; 4]| u32::from(p[3]) * 256 + u32::from(*p != [0; 4]);
+    let total = sum(&weight).max(1);
+    let channel = |i: usize| ((sum(&|p| weight(p) * u32::from(p[i])) + total / 2) / total) as u8;
+    [channel(0), channel(1), channel(2), ((alpha + 2) / 4) as u8]
 }
 
 fn decode(png: &[u8]) -> Result<Pixels, TextureError> {
@@ -498,51 +688,108 @@ fn load(job: &Job) -> Image {
 }
 
 #[derive(Resource)]
-struct Incoming(Mutex<Receiver<(Handle<Image>, Image)>>);
+struct Incoming(Mutex<Receiver<(String, Image)>>);
 
 pub(super) fn plugin(app: &mut App) {
-    app.add_systems(PreStartup, start_loading)
-        .add_systems(PreUpdate, receive.run_if(resource_exists::<Incoming>));
+    app.add_systems(PreStartup, open)
+        .add_systems(PreUpdate, (arrange, receive).chain());
 }
 
-fn start_loading(mut commands: Commands, images: Res<Assets<Image>>) {
+fn open(mut commands: Commands, images: Res<Assets<Image>>) {
     let index = std::str::from_utf8(file("art/index.json")).expect("index.json is text");
-    let (pictures, jobs) = parse(index, &images);
+    let (pictures, files) = parse(index, &images);
+    let (sender, receiver) = sync_channel(FINISHED);
     commands.insert_resource(Art {
         pictures,
-        total: jobs.len(),
-        loaded: 0,
+        files,
+        scenes: [Some(Scene::Boot), None, None],
+        sender,
     });
-    let (sender, receiver) = channel();
-    let (jobs, next) = (Arc::new(jobs), Arc::new(AtomicUsize::new(0)));
-    let workers = std::thread::available_parallelism().map_or(2, |n| n.get().min(8));
-    for _ in 0..workers {
+    commands.insert_resource(Incoming(Mutex::new(receiver)));
+}
+
+fn arrange(
+    scene: Res<State<Scene>>,
+    next: Res<NextState<Scene>>,
+    curtain: Res<Curtain>,
+    mut art: ResMut<Art>,
+    mut images: ResMut<Assets<Image>>,
+    mut begun: Local<bool>,
+) {
+    let scene = *scene.get();
+    // The curtain lets go of the next scene a frame before it begins.
+    let next = match *next {
+        NextState::Pending(next) => Some(next),
+        _ => curtain.next(),
+    };
+    let scenes = [Some(scene), next, ahead(scene)];
+    if art.scenes != scenes || !*begun {
+        *begun = true;
+        art.arrange(scenes, &mut images);
+    }
+}
+
+/// Each picture takes up to three times its size while it is unpacked, so only a few at once.
+const WORKERS: usize = 4;
+/// Finished pictures that may wait for their turn; the threads stop until there is room.
+const FINISHED: usize = 2;
+
+/// Unpacks pictures on other threads.
+fn fetch(jobs: Vec<Arc<Job>>, sender: &SyncSender<(String, Image)>) {
+    let next = Arc::new(AtomicUsize::new(0));
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    let jobs = Arc::new(jobs);
+    for _ in 0..WORKERS.min(cores).min(jobs.len()) {
         let (jobs, next, sender) = (jobs.clone(), next.clone(), sender.clone());
         std::thread::spawn(move || {
             while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                if sender.send((job.handle.clone(), load(job))).is_err() {
+                if sender.send((job.name.clone(), load(job))).is_err() {
                     break;
                 }
             }
         });
     }
-    commands.insert_resource(Incoming(Mutex::new(receiver)));
 }
 
-fn receive(
-    mut commands: Commands,
-    incoming: Res<Incoming>,
-    mut art: ResMut<Art>,
-    mut images: ResMut<Assets<Image>>,
-) {
+/// Bytes handed to the GPU in one frame, so that loading ahead does not make the picture stutter.
+const PER_FRAME: usize = 8 << 20;
+
+fn receive(incoming: Res<Incoming>, mut art: ResMut<Art>, mut images: ResMut<Assets<Image>>) {
     let receiver = incoming.0.lock().expect("no one panics with this lock");
-    while let Ok((handle, image)) = receiver.try_recv() {
-        // The handle came from `reserve_handle`, so its slot is free.
-        images.insert(&handle, image).ok();
-        art.loaded += 1;
+    let mut bytes = 0;
+    while bytes < PER_FRAME
+        && let Ok((name, image)) = receiver.try_recv()
+    {
+        bytes += image.data.as_ref().map_or(0, Vec::len);
+        let wanted = wanted(&art.scenes, &name).is_some();
+        let Some(file) = art.files.get_mut(&name) else {
+            continue;
+        };
+        // The player may have turned back in the meantime.
+        file.stored = if wanted { Stored::Yes } else { Stored::No };
+        if wanted {
+            // The handle came from `reserve_handle` and lives on in the picture.
+            images.insert(&file.job.handle, image).ok();
+        }
     }
-    if art.is_loaded() {
-        commands.remove_resource::<Incoming>();
+}
+
+#[cfg(test)]
+impl Art {
+    pub fn without_pictures() -> Self {
+        let index = std::str::from_utf8(file("art/index.json")).unwrap();
+        let (pictures, files) = parse(index, &Assets::default());
+        Self {
+            pictures,
+            files,
+            scenes: [None; 3],
+            sender: sync_channel(1).0,
+        }
+    }
+
+    pub fn pretend_to_have_all(&mut self) {
+        let files = self.files.values_mut();
+        files.for_each(|file| file.stored = Stored::Yes);
     }
 }
 
@@ -552,11 +799,12 @@ mod tests {
 
     #[test]
     fn index_and_files_agree() {
-        let text = std::str::from_utf8(file("art/index.json")).unwrap();
-        let (pictures, jobs) = parse(text, &Assets::default());
-        assert_eq!(pictures.len(), jobs.len());
-        for job in &jobs {
-            file(&job.path);
+        let Art {
+            pictures, files, ..
+        } = Art::without_pictures();
+        assert_eq!(pictures.len(), files.len());
+        for stored in files.values() {
+            file(&stored.job.path);
         }
         let splash = &pictures["effects/splash"];
         assert_eq!(splash.frames, 25);
@@ -575,5 +823,91 @@ mod tests {
         };
         let small = pixels.shrunk(1, 1);
         assert_eq!(small.data, [200, 100, 50, 128]);
+        let red = [200, 100, 50, 255];
+        assert_eq!(average([red, [0; 4], red, [0; 4]]), [200, 100, 50, 128]);
+        assert_eq!(average([red, red, [0, 0, 0, 255], red]), [150, 75, 38, 255]);
+        assert_eq!(average([[0; 4]; 4]), [0; 4]);
+        // The colour given to clear pixels is passed on.
+        assert_eq!(
+            average([[9, 8, 7, 0], [0; 4], [0; 4], [0; 4]]),
+            [9, 8, 7, 0]
+        );
+    }
+
+    #[test]
+    fn colour_bleeds_two_pixels() {
+        let size = 7;
+        let mut pixels = Pixels {
+            width: size,
+            height: size,
+            data: vec![0; size * size * 4],
+        };
+        let middle = (3 * size + 3) * 4;
+        pixels.data[middle..middle + 4].copy_from_slice(&[10, 20, 30, 255]);
+        pixels.bleed();
+        for y in 0..size {
+            for x in 0..size {
+                let (dx, dy) = (x.abs_diff(3), y.abs_diff(3));
+                let pixel = &pixels.data[(y * size + x) * 4..][..4];
+                match (dx, dy) {
+                    (0, 0) => assert_eq!(pixel, [10, 20, 30, 255]),
+                    _ if dx <= 1 && dy <= 1 || dx * dy == 0 && dx + dy == 2 => {
+                        assert_eq!(pixel, [10, 20, 30, 0], "{x} {y}");
+                    }
+                    _ if dx > 2 || dy > 2 => assert_eq!(pixel, [0; 4], "{x} {y}"),
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn levels_halve_the_picture() {
+        let mut pixels = Pixels {
+            width: 5,
+            height: 4,
+            data: [[1, 2, 3, 255]; 20].concat(),
+        };
+        assert_eq!(pixels.add_levels(3), 3);
+        assert_eq!(pixels.data, [[1, 2, 3, 255]; 20 + 4 + 1].concat());
+    }
+
+    #[test]
+    fn one_column_of_a_sky_is_enough() {
+        let index = Art::without_pictures();
+        let skies = index.files.keys().filter(|name| name.starts_with(SKIES));
+        let mut count = 0;
+        for name in skies {
+            let sky = decode(file(&format!("art/{name}.png"))).unwrap();
+            let (pixels, _) = sky.data.as_chunks::<4>();
+            for row in pixels.chunks_exact(sky.width) {
+                assert!(row.iter().all(|pixel| *pixel == row[0]), "{name}");
+            }
+            count += 1;
+        }
+        assert_eq!(count, 6);
+    }
+
+    #[test]
+    fn needs_name_real_pictures() {
+        let index = Art::without_pictures();
+        let all = [
+            Scene::Boot,
+            Scene::Intro,
+            Scene::MainMenu,
+            Scene::EraseData,
+            Scene::Shop,
+            Scene::StageSelect,
+            Scene::DayIntro,
+            Scene::Flight,
+            Scene::Achievements,
+            Scene::Ending,
+        ];
+        for scene in all {
+            for start in needs(scene).iter().chain(&ALWAYS) {
+                let known = index.files.keys().any(|name| name.starts_with(start));
+                assert!(known, "{scene:?} needs unknown {start}");
+            }
+        }
     }
 }

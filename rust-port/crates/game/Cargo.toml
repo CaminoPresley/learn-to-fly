@@ -16,6 +16,10 @@ directories = "6"
 # Only to set the window icon, which Bevy does not offer. Keep it at the version Bevy uses.
 winit = { version = "0.30", default-features = false }
 
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+# Only to turn on OpenGL for machines without Vulkan or Direct3D 12, which `bevy` does not pass on.
+bevy_render = { version = "0.20.1", default-features = false, features = ["gles"] }
+
 [lints.clippy]
 # Bevy systems take what they need as parameters, and queries are types.
 too_many_arguments = "allow"

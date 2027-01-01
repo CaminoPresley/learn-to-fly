@@ -58,23 +58,21 @@ pub fn spawn(mut commands: Commands, art: Res<Art>, game: Res<Game>) {
     let Some(flight) = &game.flight else { return };
     let here = DespawnOnExit(Scene::Flight);
     let loadout = flight.setup().loadout;
-    if game.options.show_controls {
-        let mut start = 0.0;
-        for (hint, length) in hint_sequence(&loadout) {
-            let name = match hint {
-                Hint::Tilt => "hints/tilt",
-                Hint::Glide => "hints/glide",
-                Hint::Rocket => "hints/rocket",
-            };
-            let length = length as f32;
-            commands.spawn((
-                art.placed(name, z::UI),
-                HintSprite { start, length },
-                Visibility::Hidden,
-                here.clone(),
-            ));
-            start += length;
-        }
+    let mut start = 0.0;
+    for (hint, length) in hint_sequence(&loadout) {
+        let name = match hint {
+            Hint::Tilt => "hints/tilt",
+            Hint::Glide => "hints/glide",
+            Hint::Rocket => "hints/rocket",
+        };
+        let length = length as f32;
+        commands.spawn((
+            art.placed(name, z::UI),
+            HintSprite { start, length },
+            Visibility::Hidden,
+            here.clone(),
+        ));
+        start += length;
     }
 
     let name = match HudKind::for_glider(loadout.glider) {
@@ -244,7 +242,8 @@ pub fn show_hints(
     mut hints: Query<(&HintSprite, &mut Sprite, &mut Visibility, &mut Transform)>,
 ) {
     for (hint, mut sprite, mut visibility, mut transform) in &mut hints {
-        let time = run.jumped.map_or(-1.0, |tick| run.time - tick as f32) - hint.start;
+        let jumped = run.jumped.filter(|_| run.hints);
+        let time = jumped.map_or(-1.0, |tick| run.time - tick as f32) - hint.start;
         let ends = [
             time / 12.0,
             (hint.length - time) / 12.0,

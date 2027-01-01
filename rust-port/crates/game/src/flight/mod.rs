@@ -152,6 +152,8 @@ struct Run {
     ticks: u32,
     time: f32,
     jumped: Option<u32>,
+    /// Whether to show the hints, as the options had it at the jump (`main:389`).
+    hints: bool,
     splashed: Option<u32>,
     finished: Option<(u32, FlightResult)>,
     /// How far the penguin lies above the point the rules move, 1 on the ramp and 0 in the air.
@@ -230,6 +232,7 @@ fn begin(mut commands: Commands, mut game: ResMut<Game>, mut controls: ResMut<Co
         ticks: 0,
         time: 0.0,
         jumped: None,
+        hints: false,
         splashed: None,
         finished: None,
         raised: 1.0,
@@ -245,8 +248,6 @@ fn end(mut commands: Commands, mut sound: Sound) {
 
 /// The original's loop starts again at 3.15 s (`main:955`), which is this many ticks.
 const SLIDE_LOOP_AFTER: u32 = 94;
-/// The board has landed by then. In the original a key still held from steering skipped it unseen.
-const RESULTS_READY: u32 = 15;
 
 fn tick(
     mut game: ResMut<Game>,
@@ -290,6 +291,7 @@ fn tick(
             }
             FlightEvent::Jumped { volume } => {
                 run.jumped = Some(run.ticks);
+                run.hints = game.options.show_controls;
                 sound.stop(run.slide.take());
                 sound.play_at(Cue::Jump, volume as f32 / 100.0);
                 sound.music(Cue::Beat);
@@ -331,7 +333,7 @@ fn tick(
             sound.play_at(Cue::Cash, 0.5);
         }
         if go_on
-            && run.ticks - stopped >= RESULTS_READY
+            && run.ticks - stopped >= results::READY
             && !director.is_leaving()
             && let Some(settlement) = game.campaign.collect(flight)
         {

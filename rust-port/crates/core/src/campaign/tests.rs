@@ -277,7 +277,9 @@ fn ending_and_after() {
     campaign.reach_ending();
     assert_eq!(campaign.state().cash, 10_500);
 
-    // Closing the window while the ending plays keeps it.
+    // Closing the window before the ending plays leaves it to be reached again; after that, it is kept.
+    assert_eq!(campaign.take_save(), None);
+    campaign.show_ending();
     let written = campaign.take_save().unwrap();
     assert!(written.game_finished && written.keep_playing);
     assert_eq!(written.cash, 10_500);

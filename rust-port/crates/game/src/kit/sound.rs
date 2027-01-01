@@ -73,7 +73,8 @@ impl Cue {
 pub struct Mixer {
     pub music: f32,
     pub sfx: f32,
-    /// Holds everything that is playing, for the pause screen. New sounds still play.
+    /// Holds everything that is playing, for the pause screen. What starts from then on is the
+    /// pause screen's own and plays as usual.
     pub held: bool,
     /// Follows the options.
     muted: bool,
@@ -108,6 +109,14 @@ struct Voice {
     /// Volume lost per second, for a fade out.
     fading: f32,
     held: bool,
+    /// Started on the pause screen.
+    unheld: bool,
+}
+
+impl Voice {
+    fn fade(&mut self, seconds: f32) {
+        self.fading = self.volume.max(0.01) / seconds;
+    }
 }
 
 /// Plays sounds. Silent runs accept every call and do nothing.
@@ -149,8 +158,16 @@ impl Sound<'_, '_> {
 
     /// Fades out over some seconds.
     pub fn fade(&mut self, voice: Option<Entity>, seconds: f32) {
-        if let Some((_, mut voice)) = voice.and_then(|v| self.voices.get_mut(v).ok()) {
-            voice.fading = voice.volume.max(0.01) / seconds;
+        let Some(entity) = voice else { return };
+        if let Ok((_, mut voice)) = self.voices.get_mut(entity) {
+            voice.fade(seconds);
+        } else {
+            // Called for in this very tick, so not there yet. Nobody has heard it.
+            self.commands.queue(move |world: &mut World| {
+                if let Ok(voice) = world.get_entity_mut(entity) {
+                    voice.despawn();
+                }
+            });
         }
     }
 
@@ -167,7 +184,7 @@ impl Sound<'_, '_> {
     pub fn fade_music(&mut self, seconds: f32) {
         for (_, mut voice) in &mut self.voices {
             if voice.music {
-                voice.fading = voice.volume.max(0.01) / seconds;
+                voice.fade(seconds);
             }
         }
     }
@@ -175,7 +192,7 @@ impl Sound<'_, '_> {
     /// Stops all sound effects and music, for leaving a screen at once.
     pub fn stop_all(&mut self) {
         for (_, mut voice) in &mut self.voices {
-            voice.fading = voice.volume.max(0.01) / 0.1;
+            voice.fade(0.1);
         }
     }
 
@@ -196,6 +213,7 @@ impl Sound<'_, '_> {
             music,
             fading: 0.0,
             held: false,
+            unheld: self.mixer.held,
         };
         let player = AudioPlayer::new(bank.0[cue as usize].clone());
         Some(self.commands.spawn((player, settings, voice)).id())
@@ -236,9 +254,10 @@ fn mix(
         }
         let Some(mut sink) = sink else { continue };
         sink.set_volume(Volume::Linear(voice.volume * mixer.level(voice.music)));
-        if voice.held != mixer.held {
-            voice.held = mixer.held;
-            if mixer.held {
+        let held = mixer.held && !voice.unheld;
+        if voice.held != held {
+            voice.held = held;
+            if held {
                 sink.pause();
             } else {
                 sink.play();
@@ -251,7 +270,7 @@ fn mix(
 mod tests {
     use super::*;
     use crate::embedded::ASSETS;
-    use bevy::audio::Decodable;
+    use bevy::{audio::Decodable, ecs::system::RunSystemOnce};
 
     #[test]
     fn cues_match_the_files() {
@@ -269,6 +288,41 @@ mod tests {
             assert_eq!(entry["volume"].as_f64().unwrap() as f32, volume);
             assert_eq!(entry["loop"].as_bool().unwrap(), looped, "{file}");
         }
+    }
+
+    fn world() -> World {
+        let mut world = World::new();
+        world.init_resource::<Mixer>();
+        world.insert_resource(Bank(Cue::ALL.map(|_| Handle::default())));
+        world
+    }
+
+    /// A tap on the rocket in the last tick of a flight.
+    #[test]
+    fn a_sound_can_be_stopped_in_the_tick_it_starts() {
+        let mut world = world();
+        let tap = |mut sound: Sound| {
+            let jet = sound.start(Cue::Jet, 1.0);
+            sound.stop(jet);
+        };
+        world.run_system_once(tap).unwrap();
+        assert_eq!(world.query::<&Voice>().iter(&world).count(), 0);
+    }
+
+    #[test]
+    fn the_pause_screen_is_not_held_by_its_own_pause() {
+        let mut world = world();
+        let start = |mut sound: Sound| sound.play(Cue::Button);
+        world.run_system_once(start).unwrap();
+        world.resource_mut::<Mixer>().held = true;
+        world.run_system_once(start).unwrap();
+        let mut voices: Vec<bool> = world
+            .query::<&Voice>()
+            .iter(&world)
+            .map(|v| v.unheld)
+            .collect();
+        voices.sort_unstable();
+        assert_eq!(voices, [false, true]);
     }
 
     #[test]

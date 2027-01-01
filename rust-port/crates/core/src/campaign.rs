@@ -304,13 +304,18 @@ impl Campaign {
 
     /// Call on [`FlightEvent::EndingReached`](crate::FlightEvent::EndingReached). The ending
     /// follows after [`ENDING_FADE_TICKS`](crate::ENDING_FADE_TICKS). The day itself pays
-    /// nothing.
+    /// nothing. Nothing is saved before [`Self::show_ending`]: it plays only once, so closing the
+    /// window in between must not count as having seen it.
     pub fn reach_ending(&mut self) {
         if self.state.game_finished {
             return;
         }
         self.state.cash += ENDING_CASH;
         self.state.game_finished = true;
+    }
+
+    /// Call when the ending begins to play. From here on, closing the window keeps it.
+    pub fn show_ending(&mut self) {
         self.save();
     }
 

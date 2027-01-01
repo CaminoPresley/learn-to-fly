@@ -55,7 +55,7 @@ impl Default for StageView {
 /// The mouse on the stage.
 #[derive(Resource, Default, Debug)]
 pub struct Pointer {
-    /// Stage pixels, or `None` outside the window.
+    /// Stage pixels, or `None` outside the window and on the black bars.
     pub position: Option<Vec2>,
     /// The nearest [`HitArea`](super::HitArea) under the pointer.
     pub over: Option<Entity>,
@@ -71,8 +71,10 @@ pub(super) fn plugin(app: &mut App) {
         .init_resource::<ScriptedPointer>()
         .insert_resource(ClearColor(Color::BLACK))
         .add_systems(First, (fit_stage, set_quality))
-        .add_systems(PreUpdate, move_pointer.in_set(KitSystems::Pointer))
-        .add_systems(Update, toggle_fullscreen);
+        .add_systems(
+            PreUpdate,
+            (move_pointer, toggle_fullscreen).in_set(KitSystems::Pointer),
+        );
 }
 
 /// The camera to spawn once at startup; it draws the stage into whatever its target is.
@@ -157,15 +159,17 @@ fn move_pointer(
     let real = window
         .and_then(|w| w.physical_cursor_position())
         .map(|p| (p - view.origin) / view.scale);
-    pointer.position = scripted.0.or(real);
+    let stage = Rect::from_corners(Vec2::ZERO, STAGE);
+    pointer.position = scripted.0.or(real).filter(|p| stage.contains(*p));
 }
 
+/// F11, or Alt and Enter. Comes before the buttons and keeps the keys from them.
 fn toggle_fullscreen(
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     window: Option<Single<&mut Window, With<PrimaryWindow>>>,
 ) {
     let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
-    if keys.just_pressed(KeyCode::F11) || (alt && keys.just_pressed(KeyCode::Enter)) {
+    if keys.clear_just_pressed(KeyCode::F11) || (alt && keys.clear_just_pressed(KeyCode::Enter)) {
         let Some(mut window) = window else { return };
         window.mode = match window.mode {
             WindowMode::Windowed => WindowMode::BorderlessFullscreen(MonitorSelection::Current),
@@ -177,6 +181,38 @@ fn toggle_fullscreen(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn alt_and_enter_only_change_the_window() {
+        let mut world = World::new();
+        let window = world.spawn((Window::default(), PrimaryWindow)).id();
+        let mut keys = ButtonInput::<KeyCode>::default();
+        keys.press(KeyCode::AltLeft);
+        keys.press(KeyCode::Enter);
+        world.insert_resource(keys);
+        world.run_system_once(toggle_fullscreen).unwrap();
+        let mode = world.get::<Window>(window).unwrap().mode;
+        assert!(matches!(mode, WindowMode::BorderlessFullscreen(_)));
+        let keys = world.resource::<ButtonInput<KeyCode>>();
+        assert!(!keys.just_pressed(KeyCode::Enter));
+    }
+
+    #[test]
+    fn the_black_bars_are_not_the_stage() {
+        let mut world = World::new();
+        world.init_resource::<StageView>();
+        world.init_resource::<Pointer>();
+        for (point, on_stage) in [
+            ((1.0, 479.0), true),
+            ((-3.0, 200.0), false),
+            ((9.0, 481.0), false),
+        ] {
+            world.insert_resource(ScriptedPointer(Some(point.into())));
+            world.run_system_once(move_pointer).unwrap();
+            assert_eq!(world.resource::<Pointer>().position.is_some(), on_stage);
+        }
+    }
 
     #[test]
     fn stage_is_centred_and_keeps_its_shape() {

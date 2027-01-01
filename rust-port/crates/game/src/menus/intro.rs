@@ -5,7 +5,7 @@
 use super::motion::{
     Sheet, Timeline, TimelineSystems, appear, during, ease, jitter, linear, mix, motion, smooth,
 };
-use crate::kit::{Art, Clicked, Cue, Director, Game, Scene, Sound, at, z};
+use crate::kit::{Art, Clicked, Cue, Director, Scene, Sound, at, z};
 use bevy::{ecs::hierarchy::ChildSpawnerCommands, prelude::*};
 
 /// Ticks per bar, at 108 beats per minute.
@@ -39,17 +39,7 @@ const NOISES: [(f32, Cue, f32); 3] = [
     (KICK + 24.0, Cue::Jump, 0.4),
 ];
 
-fn enter(
-    mut commands: Commands,
-    art: Res<Art>,
-    game: Res<Game>,
-    mut director: Director,
-    mut sound: Sound,
-) {
-    if game.options.skip_cutscenes {
-        director.enter(Scene::MainMenu);
-        return;
-    }
+fn enter(mut commands: Commands, art: Res<Art>, mut sound: Sound) {
     let here = DespawnOnExit(Scene::Intro);
     let shots: [(f32, f32, fn(&mut ChildSpawnerCommands, &Art)); 9] = [
         (0.0, ROOM, igloo_at_night),

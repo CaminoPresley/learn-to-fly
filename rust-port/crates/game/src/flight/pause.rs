@@ -1,10 +1,12 @@
 //! Pausing with Escape or P, or by leaving the window. The original could not be paused.
-use super::Run;
 use crate::kit::{
     Align, Art, Button, Clicked, Director, Game, HitArea, Label, Mixer, Paused, STAGE, Scene, at,
     hex, z,
 };
-use bevy::{prelude::*, window::WindowFocused};
+use bevy::{
+    prelude::*,
+    window::{PrimaryWindow, WindowFocused},
+};
 use game_core::Phase;
 
 #[derive(Component)]
@@ -17,7 +19,18 @@ pub fn plugin(app: &mut App) {
             .chain()
             .run_if(in_state(Scene::Flight)),
     )
+    .add_systems(OnEnter(Scene::Flight), wait_for_the_player)
     .add_systems(OnExit(Scene::Flight), resume);
+}
+
+/// The window may have lost its focus on the way here, where nothing pauses.
+fn wait_for_the_player(
+    window: Option<Single<&Window, With<PrimaryWindow>>>,
+    mut paused: ResMut<Paused>,
+) {
+    if window.is_some_and(|window| !window.focused) {
+        paused.0 = true;
+    }
 }
 
 fn resume(mut paused: ResMut<Paused>, mut mixer: ResMut<Mixer>) {
@@ -30,7 +43,6 @@ fn toggle(
     mut focus: MessageReader<WindowFocused>,
     director: Director,
     game: Res<Game>,
-    run: Res<Run>,
     mut paused: ResMut<Paused>,
 ) {
     let lost_focus = focus.read().any(|event| !event.focused);
@@ -46,7 +58,7 @@ fn toggle(
         paused.0 = !paused.0;
     } else if paused.0 && keys.just_pressed(KeyCode::Enter) {
         paused.0 = false;
-    } else if lost_focus && flying && run.ticks > 0 && !paused.0 {
+    } else if lost_focus && flying && !paused.0 {
         paused.0 = true;
     }
 }
@@ -55,6 +67,7 @@ fn show(
     mut commands: Commands,
     art: Res<Art>,
     paused: Res<Paused>,
+    game: Res<Game>,
     mut mixer: ResMut<Mixer>,
     overlay: Query<Entity, With<Overlay>>,
 ) {
@@ -90,11 +103,14 @@ fn show(
             children![
                 text("PAUSED", 46.0, -40.0, "#ffffff"),
                 text("Click or press Esc to fly on", 16.0, -8.0, "#bfe4f7"),
-                text("This flight will not count.", 12.0, 92.0, "#bfe4f7"),
             ],
         ))
         .observe(|_: On<Clicked>, mut paused: ResMut<Paused>| paused.0 = false)
         .with_children(|overlay| {
+            if game.is_ending() {
+                return;
+            }
+            overlay.spawn(text(game.lost_with_the_flight(), 12.0, 92.0, "#bfe4f7"));
             overlay
                 .spawn(art.button("options/button-back", 0.0, 56.0, 2.0))
                 .observe(
@@ -105,4 +121,25 @@ fn show(
                     },
                 );
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn a_flight_waits_for_a_player_who_looked_away() {
+        for focused in [true, false] {
+            let mut world = World::new();
+            world.init_resource::<Paused>();
+            let window = Window {
+                focused,
+                ..default()
+            };
+            world.spawn((window, PrimaryWindow));
+            world.run_system_once(wait_for_the_player).unwrap();
+            assert_eq!(world.resource::<Paused>().0, !focused);
+        }
+    }
 }

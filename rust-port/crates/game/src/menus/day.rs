@@ -70,7 +70,7 @@ fn enter(
     let options = game.options;
     let step = match game.campaign.begin_day(&options) {
         DayStart::Skip => {
-            director.cut(Screen::Flight);
+            director.enter(Screen::Flight);
             Step::Settle
         }
         DayStart::Board(board) => Step::Lower(board),

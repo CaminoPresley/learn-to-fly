@@ -54,6 +54,7 @@ fn play_noises(timeline: Res<Timeline>, mut before: Local<f32>, mut sound: Sound
 }
 
 fn enter(mut commands: Commands, art: Res<Art>, mut game: ResMut<Game>, mut sound: Sound) {
+    game.campaign.show_ending();
     let here = DespawnOnExit(Scene::Ending);
     let days = game.campaign.state().day;
     let loadout = game.campaign.state().loadout;

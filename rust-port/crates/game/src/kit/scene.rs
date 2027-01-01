@@ -1,4 +1,5 @@
-//! The screens, and the snow that blows across when one replaces another.
+//! The screens, and the snow that blows across when one replaces another. The stage stays covered
+//! until the pictures of the next scene are there.
 use super::{Art, Game, STAGE, at, z};
 use bevy::{ecs::system::SystemParam, prelude::*, state::state::StateTransitionSystems};
 use game_core::{ENDING_FADE_TICKS, FADE_IN_TICKS, FADE_OUT_TICKS, Rng, Screen};
@@ -49,18 +50,20 @@ impl Director<'_> {
         }
     }
 
-    /// Changes at once and only fades in, as Skip and "Back to menu" do (`fade(false, true, ...)`).
+    /// Turns white at once and fades in, as Skip and "Back to menu" do (`fade(false, true, ...)`).
     pub fn enter(&mut self, scene: impl Into<Scene>) {
         if !self.is_leaving() {
-            self.next.set(scene.into());
-            *self.curtain = Curtain::new(Phase::Opening, FADE_IN_TICKS, None);
+            *self.curtain = Curtain {
+                tick: FADE_OUT_TICKS,
+                ..Curtain::new(Phase::Closing, FADE_OUT_TICKS, Some(scene.into()))
+            };
         }
     }
 
-    /// Changes at once, without a fade.
-    pub fn cut(&mut self, scene: impl Into<Scene>) {
+    /// Leaves the present scene in view until the next is ready, and changes without a fade.
+    pub fn swap(&mut self, scene: impl Into<Scene>) {
         if !self.is_leaving() {
-            self.next.set(scene.into());
+            *self.curtain = Curtain::new(Phase::Waiting, 0, Some(scene.into()));
         }
     }
 
@@ -77,6 +80,11 @@ impl Director<'_> {
         self.curtain.is_closing() || !matches!(*self.next, NextState::Unchanged)
     }
 
+    /// Too little of the stage can be seen to press anything on it.
+    pub fn is_covered(&self) -> bool {
+        self.is_leaving() || self.curtain.hides_the_stage()
+    }
+
     /// Drops a fade that has begun, for leaving during the whiteout.
     pub fn cancel(&mut self) {
         *self.curtain = Curtain::default();
@@ -91,6 +99,8 @@ enum Phase {
     Closing,
     Opening,
     Whiteout,
+    /// Until the pictures are there, without a cover.
+    Waiting,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -126,34 +136,46 @@ impl Curtain {
     /// flight goes on underneath, and the player may still leave through the options.
     fn is_closing(&self) -> bool {
         match self.phase {
-            Phase::Closing => true,
+            Phase::Closing | Phase::Waiting => true,
             Phase::Whiteout => self.tick + 30 >= self.length,
             Phase::Open | Phase::Opening => false,
         }
+    }
+
+    fn hides_the_stage(&self) -> bool {
+        self.phase == Phase::Opening && self.whiteness(self.tick as f32) > 0.3
+    }
+
+    /// The scene that is being called for.
+    pub(super) fn next(&self) -> Option<Scene> {
+        self.next
     }
 
     /// How white the stage is, `time` ticks into the fade.
     fn whiteness(&self, time: f32) -> f32 {
         let done = (time / self.length.max(1) as f32).clamp(0.0, 1.0);
         match self.phase {
-            Phase::Open => 0.0,
+            Phase::Open | Phase::Waiting => 0.0,
             Phase::Closing => smoothstep(0.2, 0.95, done),
             Phase::Opening => 1.0 - smoothstep(0.0, 0.7, done),
             Phase::Whiteout => done.powi(2),
         }
     }
 
-    /// Adds this tick's snow (`fadeout.as:22`, `fadein.as:14`).
-    fn blow(&mut self, rng: &mut Rng) {
+    fn move_snow(&mut self) {
         for flake in &mut self.flakes {
             flake.position += flake.velocity;
         }
         self.flakes.retain(|f| f.position.x > -40.0);
+    }
+
+    /// Adds this tick's snow (`fadeout.as:22`, `fadein.as:14`).
+    fn blow(&mut self, rng: &mut Rng) {
         let made = self.made as f32;
         let (limit, last) = match self.phase {
             Phase::Closing => (150, 2.0 * made / 40.0 + 1.0),
             Phase::Opening => (60, 3.0 - 2.5 * made / 30.0),
-            Phase::Open | Phase::Whiteout => return,
+            Phase::Open | Phase::Whiteout | Phase::Waiting => return,
         };
         let mut random = || rng.next_f64() as f32;
         let mut j = 0.0;
@@ -258,18 +280,29 @@ fn run_curtain(
     mut next: ResMut<NextState<Scene>>,
     mut game: ResMut<Game>,
     paused: Res<Paused>,
+    art: Res<Art>,
 ) {
     if curtain.phase == Phase::Open || (curtain.phase == Phase::Whiteout && paused.0) {
         return;
     }
-    curtain.tick += 1;
-    curtain.blow(&mut game.bypass_change_detection().rng);
+    curtain.move_snow();
     if curtain.tick < curtain.length {
+        curtain.tick += 1;
+        curtain.blow(&mut game.bypass_change_detection().rng);
+        if curtain.tick < curtain.length {
+            return;
+        }
+    }
+    let Some(scene) = curtain.next else {
+        *curtain = Curtain::default();
+        return;
+    };
+    if !art.is_ready_for(scene) {
         return;
     }
+    next.set(scene);
     let old = std::mem::take(&mut *curtain);
-    if let Some(scene) = old.next {
-        next.set(scene);
+    if old.phase != Phase::Waiting {
         *curtain = Curtain {
             // Snow already in the air keeps blowing.
             flakes: old.flakes,
@@ -321,6 +354,7 @@ mod tests {
         assert_eq!(curtain.whiteness(40.0), 1.0);
         let mut rng = Rng::new(1);
         for _ in 0..40 {
+            curtain.move_snow();
             curtain.blow(&mut rng);
             assert!(curtain.flakes.len() <= MOST_FLAKES);
         }
@@ -337,6 +371,7 @@ mod tests {
         let mut world = World::new();
         world.init_resource::<NextState<Scene>>();
         world.init_resource::<Paused>();
+        world.insert_resource(Art::without_pictures());
         world.insert_resource(Game {
             campaign: Campaign::new(SaveGame::default()),
             options: Options::default(),
@@ -347,6 +382,13 @@ mod tests {
             tick: FADE_OUT_TICKS - 1,
             ..Curtain::new(Phase::Closing, FADE_OUT_TICKS, Some(Scene::Flight))
         });
+        world.run_system_once(run_curtain).unwrap();
+        // Covered until the pictures are there.
+        let held = world.resource::<Curtain>();
+        assert_eq!((held.phase, held.whiteness(40.5)), (Phase::Closing, 1.0));
+        let next = world.resource::<NextState<Scene>>();
+        assert!(matches!(next, NextState::Unchanged));
+        world.resource_mut::<Art>().pretend_to_have_all();
         world.run_system_once(run_curtain).unwrap();
         // The fade in has begun, but the state changes only in the next frame.
         assert_eq!(world.resource::<Curtain>().phase, Phase::Opening);
@@ -365,8 +407,18 @@ mod tests {
             director.enter(Scene::MainMenu);
         };
         world.run_system_once(leave_through_the_options).unwrap();
+        world.run_system_once(run_curtain).unwrap();
         let next = world.resource::<NextState<Scene>>();
         assert!(matches!(next, NextState::Pending(Scene::MainMenu)));
+    }
+
+    #[test]
+    fn the_stage_is_covered_for_the_first_half_of_the_fade_in() {
+        let covered = |tick| {
+            let opening = Curtain::new(Phase::Opening, FADE_IN_TICKS, None);
+            Curtain { tick, ..opening }.hides_the_stage()
+        };
+        assert_eq!([0, 15, 21, 44].map(covered), [true, true, false, false]);
     }
 
     #[test]

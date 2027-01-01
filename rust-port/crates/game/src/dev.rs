@@ -1,7 +1,7 @@
 //! Developer switches, read from the environment:
 //!
 //! - `LTF_SCENE=shop` starts at a screen: `intro`, `title`, `erase`, `shop`, `stage`, `day`,
-//!   `flight`, `awards` or `ending`. It plays a demo save; the real one is neither read nor written.
+//!   `flight`, `awards` or `ending`.
 //! - `LTF_SAVE='{"loadout":{"glider":4}}'` changes fields of the demo save, and
 //!   `LTF_OPTIONS='{"show_controls":false}'` its options.
 //! - `LTF_KEYS='20:+Right 60:-Right 90:Space 120:@320,424 125:click@320,424'` feeds input at ticks
@@ -13,7 +13,13 @@
 //! - `LTF_SHOT_WINDOW=1` with `LTF_SHOT` takes the picture from the ordinary window instead, with
 //!   sound on. The install tests use it to see the game start as it does for a player.
 //! - `LTF_SILENT=1` opens a normal window, but without sound and in the background.
-use crate::kit::{Game, KitSystems, Scene, ScriptedPointer, StageCamera, TICKS_PER_SECOND};
+//! - `LTF_DATA=folder` keeps the save and the options there.
+//!
+//! With any of these but the last the game plays a demo save, and the player's own is neither read
+//! nor written. With `LTF_DATA` it plays what is in that folder.
+use crate::kit::{
+    Game, KitSystems, Scene, ScriptedPointer, StageCamera, Storage, TICKS_PER_SECOND,
+};
 use bevy::{
     camera::{ImageRenderTarget, RenderTarget},
     input::InputSystems,
@@ -37,6 +43,7 @@ pub struct Dev {
     shots: Vec<(u32, PathBuf)>,
     script: Vec<Step>,
     demo: Option<(SaveGame, Options)>,
+    folder: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,6 +59,21 @@ enum Action {
     Tap(KeyCode),
     Point(Vec2),
     Click(Vec2),
+}
+
+/// Any of these keeps the game away from the player's save.
+const DEMO: [&str; 7] = [
+    "LTF_SCENE",
+    "LTF_SAVE",
+    "LTF_OPTIONS",
+    "LTF_KEYS",
+    "LTF_SHOT",
+    "LTF_SHOT_WINDOW",
+    "LTF_SILENT",
+];
+
+fn is_demo(is_set: impl Fn(&str) -> bool) -> bool {
+    !is_set("LTF_DATA") && DEMO.iter().any(|name| is_set(name))
 }
 
 fn var(name: &str) -> Option<String> {
@@ -86,7 +108,8 @@ impl Dev {
             UVec2::new(w.parse().expect("a width"), h.parse().expect("a height"))
         });
         let headless = (!shots.is_empty() && var("LTF_SHOT_WINDOW").is_none()).then_some(size);
-        let demo = scene.is_some() || !shots.is_empty() || var("LTF_SAVE").is_some();
+        let folder = var("LTF_DATA").map(PathBuf::from);
+        let demo = is_demo(|name| var(name).is_some());
         Self {
             scene,
             headless,
@@ -95,6 +118,7 @@ impl Dev {
             script: var("LTF_KEYS")
                 .map(|s| parse_script(&s))
                 .unwrap_or_default(),
+            folder,
             demo: demo.then(|| {
                 let options = var("LTF_OPTIONS").unwrap_or("{}".into());
                 (
@@ -102,6 +126,15 @@ impl Dev {
                     serde_json::from_str(&options).expect("LTF_OPTIONS holds options"),
                 )
             }),
+        }
+    }
+
+    /// Where the save is, or `None` for a demo run.
+    pub fn storage(&self) -> Option<Storage> {
+        match (&self.demo, &self.folder) {
+            (Some(_), _) => None,
+            (None, Some(folder)) => Some(Storage::at(folder)),
+            (None, None) => Storage::for_user(),
         }
     }
 
@@ -180,6 +213,7 @@ fn key_named(name: &str) -> KeyCode {
         "a" => KeyCode::KeyA,
         "d" => KeyCode::KeyD,
         "p" => KeyCode::KeyP,
+        "Alt" => KeyCode::AltLeft,
         _ => panic!("LTF_KEYS does not know the key {name}"),
     }
 }
@@ -364,6 +398,16 @@ mod tests {
         assert_eq!(steps[1].action, Action::Tap(KeyCode::KeyA));
         assert_eq!(steps[2].action, Action::Hold(KeyCode::ArrowRight));
         assert_eq!(steps[5].action, Action::Click(Vec2::new(320.0, 424.0)));
+    }
+
+    #[test]
+    fn any_switch_keeps_the_game_away_from_the_save() {
+        let demo = |set: &[&str]| is_demo(|name| set.contains(&name));
+        assert!(!demo(&[]));
+        for name in DEMO {
+            assert!(demo(&[name]), "{name}");
+        }
+        assert!(!demo(&["LTF_SHOT", "LTF_DATA"]), "it has its own folder");
     }
 
     #[test]

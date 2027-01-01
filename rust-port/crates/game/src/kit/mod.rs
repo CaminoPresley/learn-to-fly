@@ -21,12 +21,13 @@
 //!   pixels; `at(x, y, z)` turns a stage point into a translation. Children of an entity use the
 //!   same function for offsets.
 //! - **Art** ([`Art`]): pictures by the name in `assets/art/index.json`, without `art/` and
-//!   `.png`. All of them are loaded before the first scene starts.
+//!   `.png`. Those of a scene are loaded before it starts; `needs` in `art.rs` lists them.
 //! - **Text** ([`Label`]): placed by the baseline, sharp at any window size.
-//! - **Buttons** ([`Button`], [`Clicked`], [`HitArea`]).
+//! - **Buttons** ([`Button`], [`Clicked`], [`HitArea`]), and [`Modal`] for what lies over a screen
+//!   and keeps the keyboard to itself.
 //! - **Sound** ([`Sound`], [`Cue`]).
 //! - **Scenes** ([`Scene`], [`Director`], [`Clock`]): the snow fade between screens.
-//! - **Game** ([`Game`]): the campaign, the options, and saving, which is automatic.
+//! - **Game** ([`Game`], [`Disk`]): the campaign, the options, and saving, which is automatic.
 //!
 //! Rules run in `FixedUpdate`, 30 times per second. Draw in `Update`, using [`Clock::time`] or
 //! `Time<Fixed>::overstep_fraction` to stay smooth on fast displays.
@@ -40,10 +41,11 @@ mod scene;
 mod sound;
 mod stage;
 mod text;
+mod warning;
 
 pub use art::{Art, Picture};
-pub use button::{Button, ButtonState, Clicked, HitArea};
-pub use game::Game;
+pub use button::{Button, ButtonState, Clicked, HitArea, Modal};
+pub use game::{Disk, Game};
 pub use save::{Claim, Storage};
 pub use scene::{Clock, Director, Paused, Scene};
 pub use sound::{Cue, Mixer, Sound};
@@ -78,6 +80,7 @@ impl Plugin for KitPlugin {
             scene::plugin,
             game::plugin,
             icon::plugin,
+            warning::plugin,
         ));
     }
 }

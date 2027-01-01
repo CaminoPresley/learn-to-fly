@@ -2,9 +2,11 @@
 use super::{
     clouds,
     motion::{Timeline, TimelineSystems, ease, linear, motion, smooth},
-    widgets::{Modal, Paint, dimmer, panel, text_button},
+    widgets::{Paint, dimmer, panel, text_button},
 };
-use crate::kit::{Align, Art, Clicked, Cue, Director, Game, Label, Scene, Sound, at, hex, z};
+use crate::kit::{
+    Align, Art, Button, Clicked, Cue, Director, Game, Label, Modal, Scene, Sound, at, hex, z,
+};
 use bevy::prelude::*;
 
 /// `titlescreen.as:46`
@@ -21,7 +23,7 @@ pub(super) fn plugin(app: &mut App) {
     app.add_systems(OnEnter(Scene::MainMenu), enter)
         .add_systems(
             Update,
-            (start_music, hurry, close_credits)
+            (start_music, hurry)
                 .after(TimelineSystems)
                 .run_if(in_state(Scene::MainMenu)),
         );
@@ -181,18 +183,18 @@ const CREDITS: [(f32, f32, &str, &str); 11] = [
     ),
 ];
 
-fn open_credits(
-    _: On<Clicked>,
-    mut commands: Commands,
-    art: Res<Art>,
-    open: Query<(), With<Modal>>,
-) {
-    if !open.is_empty() {
-        return;
-    }
+#[derive(Component)]
+struct Credits;
+
+fn open_credits(_: On<Clicked>, mut commands: Commands, art: Res<Art>) {
     let depth = z::OPTIONS + 50.0;
     commands
-        .spawn((Modal, dimmer(0.55, depth), DespawnOnExit(Scene::MainMenu)))
+        .spawn((
+            Credits,
+            Modal,
+            dimmer(0.55, depth),
+            DespawnOnExit(Scene::MainMenu),
+        ))
         .with_children(|parent| {
             let area = Rect::from_center_size(Vec2::new(320.0, 232.0), Vec2::new(400.0, 344.0));
             panel(parent, &art, area, 1.0);
@@ -213,22 +215,14 @@ fn open_credits(
                 2.0,
                 Paint::Blue,
             )
+            .insert(Button {
+                keys: vec![KeyCode::Escape, KeyCode::Enter],
+                ..default()
+            })
             .observe(
-                |_: On<Clicked>, mut commands: Commands, open: Single<Entity, With<Modal>>| {
+                |_: On<Clicked>, mut commands: Commands, open: Single<Entity, With<Credits>>| {
                     commands.entity(*open).despawn();
                 },
             );
         });
-}
-
-fn close_credits(
-    mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    open: Option<Single<Entity, With<Modal>>>,
-) {
-    if let Some(open) = open
-        && keys.just_pressed(KeyCode::Escape)
-    {
-        commands.entity(*open).despawn();
-    }
 }

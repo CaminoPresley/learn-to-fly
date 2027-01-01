@@ -7,6 +7,10 @@ use game_core::ResultsBoard;
 #[derive(Component)]
 pub struct Board;
 
+/// Hides "Click or press any key", which is part of the picture, until it is true.
+#[derive(Component)]
+pub struct Cover;
+
 #[derive(Component, Clone, Copy)]
 pub enum Line {
     Distance,
@@ -17,6 +21,9 @@ pub enum Line {
 
 /// Ticks after the stop at which the total appears: frame 84 of the clip.
 pub const TOTAL_SHOWN: u32 = 83;
+/// The board is in view by then and can be answered. In the original a key still held from steering
+/// skipped it unseen.
+pub const READY: u32 = 15;
 /// It has landed when the first counter starts on frame 20.
 const DROP: f32 = 18.0;
 
@@ -30,6 +37,16 @@ pub fn spawn(mut commands: Commands, art: Res<Art>) {
             DespawnOnExit(Scene::Flight),
         ))
         .with_children(|board| {
+            // A clean strip just above the words, stretched over them.
+            let words = Rect::new(66.0, 275.0, 278.0, 292.0);
+            let (mut sprite, _) = picture.cropped(Rect::new(66.0, 267.0, 278.0, 275.0));
+            sprite.custom_size = Some(words.size());
+            let place = words.center() - picture.anchor;
+            board.spawn((
+                Cover,
+                sprite,
+                Transform::from_translation(at(place.x, place.y, 0.5)),
+            ));
             for (line, name) in [
                 (Line::Distance, "distance"),
                 (Line::Altitude, "altitude"),
@@ -57,6 +74,7 @@ pub fn draw(
     art: Res<Art>,
     run: Res<Run>,
     board: Single<(&mut Transform, &mut Visibility), With<Board>>,
+    mut cover: Single<&mut Visibility, (With<Cover>, Without<Board>)>,
     mut lines: Query<(&Line, &mut Label)>,
 ) {
     let (mut transform, mut visibility) = board.into_inner();
@@ -71,6 +89,11 @@ pub fn draw(
     let y = above + (rest.y - above) * drop_in(time);
     transform.translation = at(rest.x, y, z::UI + 20.0);
 
+    cover.set_if_neq(if run.ticks - stopped < READY {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    });
     let board = ResultsBoard::at(&result, run.ticks - stopped);
     for (line, mut label) in &mut lines {
         let text = match line {

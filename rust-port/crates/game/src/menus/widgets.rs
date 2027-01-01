@@ -164,10 +164,6 @@ pub fn in_slot(picture: &Picture, slot: &str, text: &str, z: f32) -> impl Bundle
     )
 }
 
-/// Something that lies over the screen and takes the Escape key.
-#[derive(Component)]
-pub struct Modal;
-
 pub(super) fn plugin(app: &mut App) {
     app.add_systems(Update, show_faces);
 }
