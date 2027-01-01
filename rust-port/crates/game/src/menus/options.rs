@@ -88,11 +88,25 @@ struct QuestionTitle;
 #[derive(Component)]
 struct QuestionDetail;
 
-/// Leads back to the title, or out of the game when already there.
-#[derive(Component)]
+/// Leads back to the title, or out of the program.
+#[derive(Component, Clone, Copy, Debug)]
 enum Exit {
     Menu,
-    Game,
+    /// Beside the way to the title.
+    Program,
+    /// With the whole row to itself, on the title.
+    ProgramOnly,
+}
+
+impl Exit {
+    /// On the way into the ending there is no way out: it comes only once.
+    fn is_shown(self, scene: Scene, ending: bool) -> bool {
+        let at_title = scene == Scene::MainMenu;
+        match self {
+            Self::Menu | Self::Program => !at_title && !ending,
+            Self::ProgramOnly => at_title,
+        }
+    }
 }
 
 pub(super) fn plugin(app: &mut App) {
@@ -136,20 +150,15 @@ fn spawn(mut commands: Commands, art: Res<Art>) {
                 spawn_row(parent, &art, row);
             }
             let y = HEIGHT - 32.0;
-            parent
-                .spawn((art.button("options/button-back", 107.0, y, 2.0), Exit::Menu))
-                .observe(ask(Question::Leave));
-            text_button(
-                parent,
-                &art,
-                "QUIT GAME",
-                (107.0, y),
-                170.0,
-                2.0,
-                Paint::Blue,
-            )
-            .insert(Exit::Game)
-            .observe(ask(Question::Quit));
+            for (exit, words, x, width, question) in [
+                (Exit::Menu, "MAIN MENU", 69.0, 116.0, Question::Leave),
+                (Exit::Program, "EXIT", 167.0, 72.0, Question::Quit),
+                (Exit::ProgramOnly, "EXIT GAME", 107.0, 170.0, Question::Quit),
+            ] {
+                text_button(parent, &art, words, (x, y), width, 2.0, Paint::Blue)
+                    .insert(exit)
+                    .observe(ask(question));
+            }
             spawn_question(parent, &art);
         });
 }
@@ -264,7 +273,6 @@ fn show_for_scene(
     **question = Question::None;
 }
 
-/// On the way into the ending there is no way out: it comes only once.
 fn show_exits(
     scene: Res<State<Scene>>,
     game: Res<Game>,
@@ -272,16 +280,11 @@ fn show_exits(
     mut exits: Query<(&Exit, &mut Visibility)>,
 ) {
     let ending = flies_into_the_ending(*scene.get(), &game);
-    if ending && **question == Question::Leave {
+    if ending && matches!(**question, Question::Leave | Question::Quit) {
         **question = Question::None;
     }
-    let at_title = *scene.get() == Scene::MainMenu;
     for (exit, mut visibility) in &mut exits {
-        let shown = match exit {
-            Exit::Menu => !at_title && !ending,
-            Exit::Game => at_title,
-        };
-        visibility.set_if_neq(visible(shown));
+        visibility.set_if_neq(visible(exit.is_shown(*scene.get(), ending)));
     }
 }
 
@@ -452,7 +455,7 @@ fn show_question(
             what_is_lost(*scene.get(), &game, &disk),
         ),
         Question::Erase => ("Erase everything?", "Upgrades, money, achievements."),
-        Question::Quit => ("Quit the game?", disk.status()),
+        Question::Quit => ("Exit the game?", what_is_lost(*scene.get(), &game, &disk)),
     };
     write(&mut title, line);
     write(&mut detail, small);
@@ -495,4 +498,34 @@ fn confirm(
     // A slow fade to the ending may be under way.
     director.cancel();
     director.enter(screen);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_screen_has_one_way_out_of_the_program() {
+        for scene in [
+            Scene::MainMenu,
+            Scene::Shop,
+            Scene::Flight,
+            Scene::Achievements,
+            Scene::Ending,
+        ] {
+            let ways = [Exit::Program, Exit::ProgramOnly]
+                .into_iter()
+                .filter(|exit| exit.is_shown(scene, false))
+                .count();
+            assert_eq!(ways, 1, "{scene:?}");
+            assert_eq!(
+                Exit::Menu.is_shown(scene, false),
+                scene != Scene::MainMenu,
+                "{scene:?}"
+            );
+        }
+        for exit in [Exit::Menu, Exit::Program, Exit::ProgramOnly] {
+            assert!(!exit.is_shown(Scene::Flight, true), "{exit:?}");
+        }
+    }
 }

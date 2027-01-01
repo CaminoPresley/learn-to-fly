@@ -106,6 +106,18 @@ fn enter(mut commands: Commands, art: Res<Art>) {
                 Paint::Grey,
             )
             .observe(open_credits);
+            text_button(
+                parent,
+                &art,
+                "EXIT",
+                (451.0, 456.0),
+                76.0,
+                z::UI,
+                Paint::Grey,
+            )
+            .observe(|_: On<Clicked>, mut exit: MessageWriter<AppExit>| {
+                exit.write(AppExit::Success);
+            });
         });
 }
 

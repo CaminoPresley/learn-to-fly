@@ -3,7 +3,8 @@
 //! The original runs for 1331 frames (`Intro.as:14`). The cuts here follow the bars of its new
 //! music, which is just as long.
 use super::motion::{
-    Sheet, Timeline, TimelineSystems, appear, during, ease, jitter, linear, mix, motion, smooth,
+    Pose, Sheet, Timeline, TimelineSystems, appear, during, ease, jitter, linear, mix, motion,
+    smooth,
 };
 use crate::kit::{Art, Clicked, Cue, Director, Scene, Sound, at, z};
 use bevy::{ecs::hierarchy::ChildSpawnerCommands, prelude::*};
@@ -172,15 +173,13 @@ fn room_calm(shot: &mut ChildSpawnerCommands, art: &Art) {
 }
 
 fn face_calm(shot: &mut ChildSpawnerCommands, art: &Art) {
-    shot.spawn((
-        art.placed("intro/face-calm", 0.0),
-        motion(|t, pose| {
-            // Follows the lines from left to right.
-            let line = ((t - READING) / 22.0).fract();
-            pose.zoom_on(320.0, 240.0, 1.12);
-            pose.x += mix(9.0, -9.0, smooth(line, 0.0, 0.85));
-        }),
-    ));
+    shot.spawn((art.placed("intro/face-calm", 0.0), motion(lean_in)));
+}
+
+/// He leans towards the screen, once and slowly: the whole face moves, so anything that starts over
+/// looks like a stutter.
+fn lean_in(t: f32, pose: &mut Pose) {
+    pose.zoom_on(320.0, 240.0, mix(1.04, 1.16, linear(t, READING, PAGE)));
 }
 
 fn page(shot: &mut ChildSpawnerCommands, art: &Art) {
@@ -399,5 +398,30 @@ mod tests {
         ];
         assert!(cuts.is_sorted_by(|a, b| a < b), "{cuts:?}");
         assert!(NOISES.iter().all(|(time, ..)| *time < END));
+    }
+
+    #[test]
+    fn the_reading_face_moves_once() {
+        let start = Pose {
+            x: 0.0,
+            y: 0.0,
+            scale: Vec2::ONE,
+            turn: 0.0,
+            alpha: 1.0,
+            frame: 0,
+        };
+        let poses: Vec<Pose> = (READING as u32..=PAGE as u32)
+            .map(|t| {
+                let mut pose = start;
+                lean_in(t as f32, &mut pose);
+                pose
+            })
+            .collect();
+        for pair in poses.windows(2) {
+            let step = pair[0].x - pair[1].x;
+            assert!((0.0..1.5).contains(&step), "{pair:?}");
+            assert!(pair[0].scale.x <= pair[1].scale.x, "{pair:?}");
+        }
+        assert!(poses[poses.len() - 1].scale.x > poses[0].scale.x + 0.1);
     }
 }
