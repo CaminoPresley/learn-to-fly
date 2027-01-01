@@ -82,10 +82,14 @@ const RETRY_AFTER: Duration = Duration::from_secs(3);
 
 impl Disk {
     fn new(storage: Option<Storage>) -> (Self, SaveGame, Options) {
-        let (save, options) = storage
+        let (save, mut options) = storage
             .as_ref()
             .map(|s| (s.load_game(), s.load_options()))
             .unwrap_or_default();
+        if options.trouble.is_some_and(Trouble::is_untouchable) {
+            // The file may have them off, and then the game must not go online by itself.
+            options.data.auto_update = false;
+        }
         let disk = Self {
             storage,
             save: File::new(save.trouble),
@@ -139,7 +143,7 @@ impl Disk {
 
     /// The line under "Quit the game?" and "Back to the main menu?".
     pub fn status(&self) -> &'static str {
-        if self.save.is_untouchable() {
+        if self.save.is_untouchable() || self.storage.is_none() {
             "This session is not being saved."
         } else if self.save.waiting.is_some() {
             "Your latest progress is not saved yet!"
@@ -286,5 +290,26 @@ mod tests {
         assert_eq!(disk.status(), "This session is not being saved.");
         assert!(disk.warning(Scene::MainMenu).unwrap().contains("newer"));
         fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn options_that_cannot_be_read_keep_the_game_offline() {
+        let folder = std::env::temp_dir().join(format!("ltf-offline-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let load = || Disk::new(Some(Storage::at(&folder))).2;
+        assert!(load().auto_update);
+        fs::write(
+            folder.join("options.json"),
+            r#"{"version":7,"data":{"auto_update":false}}"#,
+        )
+        .unwrap();
+        assert!(!load().auto_update);
+        fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn without_a_folder_it_does_not_claim_to_save() {
+        let (disk, ..) = Disk::new(None);
+        assert_eq!(disk.status(), "This session is not being saved.");
     }
 }

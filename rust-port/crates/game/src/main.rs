@@ -31,6 +31,9 @@ struct Running {
 }
 
 fn main() {
+    if updater::answers_for_its_version(env!("CARGO_PKG_VERSION")) {
+        return;
+    }
     let dev = Dev::from_env();
     // Demo runs leave the player's folder alone.
     let storage = dev.storage();
