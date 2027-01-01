@@ -28,6 +28,7 @@
 //! - **Sound** ([`Sound`], [`Cue`]).
 //! - **Scenes** ([`Scene`], [`Director`], [`Clock`]): the snow fade between screens.
 //! - **Game** ([`Game`], [`Disk`]): the campaign, the options, and saving, which is automatic.
+//! - **Updates** ([`Updates`]): new versions of the game.
 //!
 //! Rules run in `FixedUpdate`, 30 times per second. Draw in `Update`, using [`Clock::time`] or
 //! `Time<Fixed>::overstep_fraction` to stay smooth on fast displays.
@@ -41,6 +42,7 @@ mod scene;
 mod sound;
 mod stage;
 mod text;
+mod updates;
 mod warning;
 
 pub use art::{Art, Picture};
@@ -51,6 +53,7 @@ pub use scene::{Clock, Director, Paused, Scene};
 pub use sound::{Cue, Mixer, Sound};
 pub use stage::{Pointer, STAGE, ScriptedPointer, StageCamera, StageView, TICKS_PER_SECOND, at, z};
 pub use text::{Align, Face, Label, hex, write};
+pub use updates::Updates;
 
 use bevy::{input::InputSystems, prelude::*};
 
@@ -80,6 +83,7 @@ impl Plugin for KitPlugin {
             scene::plugin,
             game::plugin,
             icon::plugin,
+            updates::plugin,
             warning::plugin,
         ));
     }

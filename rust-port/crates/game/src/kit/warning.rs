@@ -1,5 +1,6 @@
-//! One line at the top of the stage when something is wrong with the player's files.
-use super::{Align, Disk, Label, STAGE, Scene, at, write, z};
+//! One line at the top of the stage when something is wrong with the player's files, or a new
+//! version is there.
+use super::{Align, Disk, Label, STAGE, Scene, Updates, at, write, z};
 use bevy::prelude::*;
 
 #[derive(Component)]
@@ -25,17 +26,21 @@ fn spawn(mut commands: Commands) {
 
 fn show(
     disk: Res<Disk>,
+    updates: Res<Updates>,
     scene: Res<State<Scene>>,
     mut bar: Single<(&mut Visibility, &Children), With<Warning>>,
     mut labels: Query<&mut Label>,
 ) {
     let (visibility, children) = &mut *bar;
-    let warning = disk.warning(*scene.get());
+    let warning = disk.warning(*scene.get()).map(str::to_owned).or_else(|| {
+        let at_title = *scene.get() == Scene::MainMenu;
+        at_title.then(|| updates.status().notice()).flatten()
+    });
     visibility.set_if_neq(match warning {
         Some(_) => Visibility::Inherited,
         None => Visibility::Hidden,
     });
     if let (Some(text), Ok(mut label)) = (warning, labels.get_mut(children[0])) {
-        write(&mut label, text);
+        write(&mut label, &text);
     }
 }

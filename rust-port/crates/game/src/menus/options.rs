@@ -6,7 +6,7 @@ use super::{
 };
 use crate::kit::{
     Align, Art, Button, ButtonState, Clicked, Director, Disk, Game, HitArea, Label, Modal, Pointer,
-    Scene, Sound, at, hex, write, z,
+    Scene, Sound, Updates, at, hex, write, z,
 };
 use bevy::{
     ecs::hierarchy::ChildSpawnerCommands,
@@ -16,8 +16,8 @@ use bevy::{
 use game_core::Quality;
 
 const LEFT: f32 = 8.0;
-/// The picture is 214 high; two more rows and the button need this.
-const HEIGHT: f32 = 278.0;
+/// The picture is 214 high; four more rows and the button need this.
+const HEIGHT: f32 = 338.0;
 const TAB: f32 = 25.0;
 /// Ticks from closed to open.
 const TRAVEL: u32 = 14;
@@ -38,16 +38,20 @@ enum Row {
     ShowHints,
     Mute,
     Fullscreen,
+    AutoUpdate,
+    Update,
     Erase,
 }
 
 impl Row {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 8] = [
         Self::Quality,
         Self::SkipCutscenes,
         Self::ShowHints,
         Self::Mute,
         Self::Fullscreen,
+        Self::AutoUpdate,
+        Self::Update,
         Self::Erase,
     ];
 
@@ -59,6 +63,10 @@ impl Row {
 /// The checkbox or the quality of a row.
 #[derive(Component)]
 struct Value(Row);
+
+/// Tells how the update goes.
+#[derive(Component)]
+struct UpdateLine;
 
 /// The light behind a row under the pointer.
 #[derive(Component)]
@@ -93,7 +101,15 @@ pub(super) fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                (press_escape, place, show_values, highlight, show_question).chain(),
+                (
+                    press_escape,
+                    place,
+                    show_values,
+                    show_update,
+                    highlight,
+                    show_question,
+                )
+                    .chain(),
                 show_for_scene.run_if(state_changed::<Scene>),
                 show_exits,
             ),
@@ -162,12 +178,14 @@ fn spawn_row(parent: &mut ChildSpawnerCommands, art: &Art, row: Row) {
             Row::Quality => "options/quality-high",
             _ => "options/check-off",
         };
-        if row != Row::Erase {
+        if !matches!(row, Row::Update | Row::Erase) {
             button.spawn((Value(row), art.sprite(picture, 192.0, 14.0, 0.3)));
         }
         // The other rows are lettered on the picture.
         let words = match row {
             Row::Fullscreen => "Fullscreen",
+            Row::AutoUpdate => "Automatic updates",
+            Row::Update => "",
             Row::Erase => "Erase saved game",
             _ => return,
         };
@@ -176,10 +194,14 @@ fn spawn_row(parent: &mut ChildSpawnerCommands, art: &Art, row: Row) {
         } else {
             "#ffffff"
         };
-        button.spawn((
-            Label::new(words, 13.0).color(hex(color)),
+        let size = if row == Row::Update { 11.0 } else { 13.0 };
+        let mut label = button.spawn((
+            Label::new(words, size).color(hex(color)),
             Transform::from_translation(at(8.0, 17.5, 0.2)),
         ));
+        if row == Row::Update {
+            label.insert(UpdateLine);
+        }
         button.spawn((
             Sprite::from_color(hex("#2b5876"), Vec2::new(190.0, 1.0)),
             Transform::from_translation(at(99.0, 28.0, 0.2)),
@@ -242,7 +264,7 @@ fn show_for_scene(
     **question = Question::None;
 }
 
-/// On the way into the ending there is no way out: it comes only once, and is already saved.
+/// On the way into the ending there is no way out: it comes only once.
 fn show_exits(
     scene: Res<State<Scene>>,
     game: Res<Game>,
@@ -333,6 +355,7 @@ fn change(
     click: On<Clicked>,
     rows: Query<&Row>,
     mut game: ResMut<Game>,
+    updates: Res<Updates>,
     mut question: Single<&mut Question>,
     window: Option<Single<&mut Window, With<PrimaryWindow>>>,
 ) {
@@ -355,6 +378,8 @@ fn change(
                 };
             }
         }
+        Row::AutoUpdate => options.auto_update = !options.auto_update,
+        Row::Update => updates.start(),
         Row::Erase => **question = Question::Erase,
     }
 }
@@ -369,11 +394,12 @@ fn show_values(
     let options = &game.options;
     for (value, mut sprite) in &mut values {
         let on = match value.0 {
-            Row::Quality | Row::Erase => false,
+            Row::Quality | Row::Update | Row::Erase => false,
             Row::SkipCutscenes => options.skip_cutscenes,
             Row::ShowHints => options.show_controls,
             Row::Mute => options.mute,
             Row::Fullscreen => full,
+            Row::AutoUpdate => options.auto_update,
         };
         let name = match (value.0, options.quality) {
             (Row::Quality, Quality::Low) => "options/quality-low",
@@ -387,6 +413,10 @@ fn show_values(
             sprite.image = image.clone();
         }
     }
+}
+
+fn show_update(updates: Res<Updates>, mut line: Single<&mut Label, With<UpdateLine>>) {
+    write(&mut line, updates.status().line());
 }
 
 fn highlight(

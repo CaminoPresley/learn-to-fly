@@ -28,6 +28,8 @@ pub struct Options {
     pub skip_cutscenes: bool,
     pub show_controls: bool,
     pub mute: bool,
+    /// New versions install themselves. Not in the original, which was a web page.
+    pub auto_update: bool,
 }
 
 impl Default for Options {
@@ -37,6 +39,7 @@ impl Default for Options {
             skip_cutscenes: false,
             show_controls: true,
             mute: false,
+            auto_update: true,
         }
     }
 }
