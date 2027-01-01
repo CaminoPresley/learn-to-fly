@@ -3,7 +3,7 @@
 use super::{Art, Cue, Director, KitSystems, Pointer, Sound, at, stage::StageCamera};
 use bevy::{
     prelude::*,
-    window::{CursorIcon, PrimaryWindow, SystemCursorIcon},
+    window::{CursorIcon, PrimaryWindow, SystemCursorIcon, WindowFocused},
 };
 
 /// A part of the stage that takes the mouse. Whatever lies below it (lower Z) does not see the
@@ -148,8 +148,13 @@ fn press(
     modals: Query<(Entity, &InheritedVisibility), With<Modal>>,
     parents: Query<&ChildOf>,
     mut held: Local<Option<Entity>>,
+    mut focus: MessageReader<WindowFocused>,
     mut sound: Sound,
 ) {
+    // Who lets go in another window has not clicked here.
+    if focus.read().filter(|event| !event.focused).count() > 0 {
+        *held = None;
+    }
     if mouse.just_pressed(MouseButton::Left) {
         *held = pointer.over;
     }
@@ -243,6 +248,7 @@ mod tests {
             .init_resource::<NextState<Scene>>()
             .init_resource::<Mixer>()
             .init_resource::<Pressed>()
+            .add_message::<WindowFocused>()
             .add_systems(PreUpdate, (wait_for_the_stage, press).chain());
         app
     }
@@ -293,5 +299,37 @@ mod tests {
             "the screen behind hears nothing"
         );
         assert_eq!(tap(&mut app, KeyCode::Escape), ["no"]);
+    }
+
+    #[test]
+    fn a_press_ends_with_the_focus() {
+        for loses_focus in [false, true] {
+            let mut app = app();
+            let world = app.world_mut();
+            let entity = world
+                .spawn((Button::default(), InheritedVisibility::VISIBLE))
+                .observe(|_: On<Clicked>, mut pressed: ResMut<Pressed>| pressed.0.push("erase"))
+                .id();
+            *world.resource_mut::<Pointer>() = Pointer {
+                position: Some(Vec2::splat(50.0)),
+                over: Some(entity),
+            };
+            world
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+            app.update();
+            if loses_focus {
+                app.world_mut().write_message(WindowFocused {
+                    window: entity,
+                    focused: false,
+                });
+            }
+            let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+            mouse.clear();
+            mouse.release(MouseButton::Left);
+            app.update();
+            let clicks = app.world().resource::<Pressed>().0.len();
+            assert_eq!(clicks, usize::from(!loses_focus));
+        }
     }
 }

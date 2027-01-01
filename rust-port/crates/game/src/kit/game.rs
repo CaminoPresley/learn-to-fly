@@ -86,7 +86,8 @@ impl Disk {
             .as_ref()
             .map(|s| (s.load_game(), s.load_options()))
             .unwrap_or_default();
-        if options.trouble.is_some_and(Trouble::is_untouchable) {
+        let known_options = options.data;
+        if options.trouble.is_some() {
             // The file may have them off, and then the game must not go online by itself.
             options.data.auto_update = false;
         }
@@ -94,7 +95,7 @@ impl Disk {
             storage,
             save: File::new(save.trouble),
             options: File::new(options.trouble),
-            known_options: options.data,
+            known_options,
             retry: None,
         };
         (disk, save.data, options.data)
@@ -177,7 +178,10 @@ impl Disk {
             (None, Some(trouble)) if trouble.is_untouchable() => {
                 Some("Your options cannot be read. Changes to them will not be kept.")
             }
-            (None, _) => None,
+            (None, Some(_)) => {
+                Some("Your options were damaged, so they start afresh. Automatic updates are off.")
+            }
+            (None, None) => None,
         }
     }
 }
@@ -303,6 +307,16 @@ mod tests {
             r#"{"version":7,"data":{"auto_update":false}}"#,
         )
         .unwrap();
+        assert!(!load().auto_update);
+
+        // A damaged file is replaced, and the new one says so for the next time.
+        fs::write(folder.join("options.json"), r#"{"version":1,"da"#).unwrap();
+        let (mut disk, _, options) = Disk::new(Some(Storage::at(&folder)));
+        let mut game = game();
+        game.options = options;
+        disk.collect(&mut game);
+        disk.write(Duration::ZERO, true);
+        assert!(folder.join("options.json").exists());
         assert!(!load().auto_update);
         fs::remove_dir_all(&folder).unwrap();
     }
