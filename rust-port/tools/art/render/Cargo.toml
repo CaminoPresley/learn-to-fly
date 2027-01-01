@@ -1,0 +1,15 @@
+[package]
+name = "art-render"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Its own workspace, so building the game never pulls in the SVG renderer.
+[workspace]
+
+[dependencies]
+png = "0.18"
+resvg = "0.51"
+
+[profile.dev]
+opt-level = 3
